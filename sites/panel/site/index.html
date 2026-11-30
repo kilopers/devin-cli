@@ -85,6 +85,7 @@ nav a:hover{opacity:1;color:var(--primary)}
 
 /* ── секции ────────────────────────────── */
 section{padding:96px 0}
+section[id]{scroll-margin-top:80px}
 .sec-head{max-width:680px;margin-bottom:56px}
 .sec-head.center{margin-left:auto;margin-right:auto;text-align:center}
 .sec-head h2{font-size:clamp(28px,3.4vw,44px);font-weight:900;
@@ -124,6 +125,55 @@ section{padding:96px 0}
 .shots .tall .shot:last-child{max-width:300px;justify-self:center}
 @media(max-width:800px){.shots,.shots .tall{grid-template-columns:1fr}
   .shots .tall .shot:last-child{max-width:340px}}
+
+/* git-секция */
+.split{display:grid;grid-template-columns:1.05fr .95fr;gap:56px;
+       align-items:center}
+.check{list-style:none;margin-top:8px}
+.check li{position:relative;padding:10px 0 10px 40px;font-size:15px;
+          font-weight:600;border-bottom:1px dashed var(--line)}
+.check li:last-child{border-bottom:none}
+.check li::before{content:"✓";position:absolute;left:0;top:11px;
+      width:24px;height:24px;border-radius:8px;background:var(--accent);
+      color:var(--ink);display:flex;align-items:center;justify-content:center;
+      font-size:13px;font-weight:800}
+.git-card{background:#14132e;border-radius:var(--r-md);padding:30px;
+      font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
+      font-size:13.5px;color:#c9c9e8;box-shadow:var(--shadow-2);
+      line-height:2;overflow:auto;white-space:pre}
+.git-card .cm{color:#6f6fa0}
+.git-card .ok{color:#9fe870}
+.git-card .pr{color:#8fa5ff}
+@media(max-width:900px){.split{grid-template-columns:1fr}}
+
+/* тариф */
+.price-sec{background:var(--surface)}
+.price-card{max-width:860px;margin:0 auto;background:linear-gradient(140deg,#20204a,#2b2a6e);
+      color:#fff;border-radius:var(--r-lg);padding:52px 48px;
+      position:relative;overflow:hidden;box-shadow:var(--shadow-2)}
+.price-card::before{content:"";position:absolute;width:380px;height:380px;
+      border-radius:50%;
+      background:radial-gradient(circle,rgba(212,255,39,.13),transparent 65%);
+      top:-140px;right:-100px}
+.price-head{position:relative;text-align:center;margin-bottom:36px}
+.price-num{font-size:clamp(48px,7vw,76px);font-weight:900;line-height:1;
+      letter-spacing:-.02em}
+.price-num small{font-size:.35em;font-weight:700;color:var(--accent)}
+.price-sub{color:#c9c9e8;margin-top:10px;font-size:15px}
+.spec-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;
+      position:relative;margin-bottom:30px}
+.spec{background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12);
+      border-radius:var(--r-sm);padding:16px 12px;text-align:center}
+.spec b{display:block;font-size:22px;font-weight:800;color:var(--accent)}
+.spec span{font-size:12px;color:#a9a8cf}
+.price-list{position:relative;list-style:none;max-width:560px;
+      margin:0 auto 34px}
+.price-list li{padding:8px 0 8px 32px;position:relative;font-size:15px;
+      color:#e6e6f5}
+.price-list li::before{content:"✓";position:absolute;left:0;color:var(--accent);
+      font-weight:800}
+@media(max-width:700px){.spec-grid{grid-template-columns:1fr 1fr}
+  .price-card{padding:40px 26px}}
 
 /* как это работает */
 .steps{display:grid;grid-template-columns:repeat(4,1fr);gap:20px;
@@ -170,7 +220,9 @@ footer{border-top:1px solid var(--line);padding:32px 0;color:var(--muted);
     <nav>
       <a href="#features">Возможности</a>
       <a href="#screens">Интерфейс</a>
+      <a href="#git">Git & GitHub</a>
       <a href="#how">Как работает</a>
+      <a href="#price">Тариф</a>
     </nav>
     <div class="header-cta">
       <a class="btn btn--primary" href="https://ai.kilop.ru">Открыть панель</a>
@@ -281,6 +333,43 @@ footer{border-top:1px solid var(--line);padding:32px 0;color:var(--muted);
   </div>
 </section>
 
+<!-- ═══ GIT & GITHUB ═══ -->
+<section id="git">
+  <div class="wrap split">
+    <div>
+      <div class="sec-head">
+        <span class="chip chip--soft">Git &amp; GitHub</span>
+        <h2>Полный цикл работы с репозиторием</h2>
+        <p>Агент работает с git как штатный разработчик: каждая задача
+           заканчивается коммитом и пушем в ваш репозиторий на GitHub.</p>
+      </div>
+      <ul class="check">
+        <li>Репозитории клонируются с GitHub и всегда актуальны —
+            задача начинается на свежем коде</li>
+        <li>Коммиты с понятными сообщениями, push в нужную ветку,
+            никаких «чёрных ящиков» — весь код у вас</li>
+        <li>Ветки, diff изменений и история коммитов видны прямо
+            в панели рядом с задачей</li>
+        <li>Дисциплина релизов: VERSION и RELEASE_NOTES обновляются
+            при каждом изменении</li>
+        <li>Хотите — скажите голосом «залей в dev и пересобери» —
+            агент сделает и это</li>
+      </ul>
+    </div>
+    <div class="git-card"><span class="cm"># задача уходит в работу</span>
+$ devin-task "добавь страницу оплаты"
+<span class="ok">✓ код написан   ✓ тесты пройдены</span>
+
+<span class="cm"># результат — в вашем репозитории</span>
+$ git commit -m <span class="pr">"feat: страница оплаты"</span>
+$ git push origin dev
+<span class="ok">→ сборка #497   → деплой в прод ✓</span>
+
+<span class="cm"># статус — сразу в панели и телеграме</span>
+<span class="ok">итог: задача закрыта, прод обновлён</span></div>
+  </div>
+</section>
+
 <!-- ═══ HOW ═══ -->
 <section id="how">
   <div class="wrap">
@@ -302,7 +391,50 @@ footer{border-top:1px solid var(--line);padding:32px 0;color:var(--muted);
         <p>Структурированный отчёт в карточке задачи и в телеграме:
            что сделано, где посмотреть, что дальше.</p></div>
     </div>
+  </div>
+</section>
 
+<!-- ═══ PRICE ═══ -->
+<section id="price" class="price-sec">
+  <div class="wrap">
+    <div class="sec-head center">
+      <span class="chip chip--soft">Тариф</span>
+      <h2>Вы платите не за панель —<br>а за свой сервер</h2>
+      <p>Подписка — это фактически выделенная виртуальная машина
+         с уже настроенным AI-разработчиком. Всё прописано,
+         всё работает, вы просто ставите задачи.</p>
+    </div>
+    <div class="price-card">
+      <div class="price-head">
+        <div class="price-num">от 9 800 <small>₽/мес</small></div>
+        <div class="price-sub">фиксированная тарификация, без сюрпризов в конце месяца</div>
+      </div>
+      <div class="spec-grid">
+        <div class="spec"><b>8 GB</b><span>RAM</span></div>
+        <div class="spec"><b>100 GB</b><span>диск</span></div>
+        <div class="spec"><b>VM</b><span>выделенная</span></div>
+        <div class="spec"><b>root</b><span>полный доступ</span></div>
+      </div>
+      <ul class="price-list">
+        <li>Отдельная виртуальная машина только под ваши проекты —
+            никаких «соседей» по ресурсам</li>
+        <li>Всё уже настроено и прописано: агент, панель, телеграм-бот,
+            домены и сертификаты — включили и работаете</li>
+        <li>Полный доступ к серверу — это ваша машина, а не SaaS-аккаунт</li>
+        <li>Управление как угодно: голосовыми командами из телеграма
+            или текстом в панели</li>
+        <li>Настройка, обновления и поддержка инфраструктуры — на нас</li>
+      </ul>
+      <div class="hero-btns">
+        <a class="btn btn--lime" href="https://ai.kilop.ru">Попробовать →</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ═══ CTA ═══ -->
+<section>
+  <div class="wrap">
     <div class="cta">
       <span class="chip chip--ghost">Готово к работе</span>
       <h2>Один агент. Все ваши проекты.<br>Ноль рутины.</h2>
