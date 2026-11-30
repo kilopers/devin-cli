@@ -1,3 +1,7 @@
+## 2.4.36
+
+- Локальные проекты без git теперь поддерживаются: entrypoint.sh / claude-task.sh / deepseek-task.sh клонируют GIT_REPO_URL только в пустой/несуществующий workdir; непустая папка без `.git` — режим «local project» (warn, без clone/pull/push). Раньше задачи проекта `aiwebdev.ru` падали на `git clone` в непустую папку. Live-бинари /usr/local/bin/*-task синхронизированы.
+
 ## 2.4.35
 
 - Лендинг panel переехал в отдельный проект `aiwebdev.ru` (локальный, без гита; `/projects/aiwebdev.ru`, стек на хосте в `/docker/aiwebdev.ru`, nginx :8096). Домен `aiwebdev.ru` делегирован на этот сервер — добавлена зона в BIND (`/etc/bind/zones/db.aiwebdev.ru`), роутер+сервис в Traefik, серт LE выписан.
