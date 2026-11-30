@@ -1,3 +1,7 @@
+## 2.4.35
+
+- Лендинг panel переехал в отдельный проект `aiwebdev.ru` (локальный, без гита; `/projects/aiwebdev.ru`, стек на хосте в `/docker/aiwebdev.ru`, nginx :8096). Домен `aiwebdev.ru` делегирован на этот сервер — добавлена зона в BIND (`/etc/bind/zones/db.aiwebdev.ru`), роутер+сервис в Traefik, серт LE выписан.
+
 ## 2.4.34 — лендинг panel: favicon
 
 - Добавлен `site/favicon.svg` — индиго-скруглённый квадрат с ⌘
