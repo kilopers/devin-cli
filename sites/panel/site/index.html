@@ -126,6 +126,30 @@ section[id]{scroll-margin-top:80px}
 @media(max-width:800px){.shots,.shots .tall{grid-template-columns:1fr}
   .shots .tall .shot:last-child{max-width:340px}}
 
+/* модели */
+.model-row{display:grid;grid-template-columns:repeat(4,1fr);gap:20px}
+.model{background:var(--card);border:1px solid var(--line);
+       border-radius:var(--r-md);padding:30px 24px;text-align:center;
+       transition:.25s ease}
+.model:hover{transform:translateY(-4px);box-shadow:var(--shadow-2);
+             border-color:transparent}
+.model .mk{width:56px;height:56px;border-radius:16px;margin:0 auto 14px;
+      display:flex;align-items:center;justify-content:center;font-size:28px;
+      background:var(--primary-soft)}
+.model:nth-child(2) .mk{background:#ffe9f3}
+.model:nth-child(3) .mk{background:#efffc2}
+.model:nth-child(4) .mk{background:#e8e6ff}
+.model b{display:block;font-size:17px;font-weight:800;margin-bottom:6px}
+.model span{font-size:13.5px;color:var(--muted)}
+.freeband{margin-top:22px;background:linear-gradient(90deg,var(--accent),#e9ff8a);
+      border-radius:var(--r-md);padding:22px 30px;display:flex;
+      align-items:center;gap:18px;flex-wrap:wrap}
+.freeband .fi{font-size:30px}
+.freeband b{font-size:17px;font-weight:800}
+.freeband p{font-size:14px;opacity:.75}
+@media(max-width:900px){.model-row{grid-template-columns:1fr 1fr}}
+@media(max-width:560px){.model-row{grid-template-columns:1fr}}
+
 /* git-секция */
 .split{display:grid;grid-template-columns:1.05fr .95fr;gap:56px;
        align-items:center}
@@ -326,8 +350,38 @@ footer{border-top:1px solid var(--line);padding:32px 0;color:var(--muted);
            агенту с вебхуком о результате.</p></div>
       <div class="feat"><div class="ic">🧠</div>
         <b>Мультимодельность</b>
-        <p>Выбор модели и режима (код/спросить) на каждую задачу:
-           быстрый ответ или глубокая проработка.</p></div>
+        <p>Codex, Claude, Devin, DeepSeek — выбор модели и режима
+           на каждую задачу, включая бесплатные SWE-модели от Devin.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- ═══ MODELS ═══ -->
+<section id="models">
+  <div class="wrap">
+    <div class="sec-head center">
+      <span class="chip chip--soft">Модели</span>
+      <h2>Работает на лучших AI-движках</h2>
+      <p>Панель интегрирует топовые кодовые модели — под каждую задачу
+         подбирается подходящий движок и режим.</p>
+    </div>
+    <div class="model-row">
+      <div class="model"><div class="mk">🤖</div>
+        <b>Codex</b><span>кодовые модели OpenAI</span></div>
+      <div class="model"><div class="mk">🎭</div>
+        <b>Claude</b><span>модели Anthropic</span></div>
+      <div class="model"><div class="mk">⌘</div>
+        <b>Devin</b><span>агенты и SWE-модели Devin</span></div>
+      <div class="model"><div class="mk">🐋</div>
+        <b>DeepSeek</b><span>быстрые открытые модели</span></div>
+    </div>
+    <div class="freeband">
+      <span class="fi">🎁</span>
+      <div>
+        <b>Бесплатные SWE-модели от Devin</b>
+        <p>Часть задач можно ставить на SWE-моделях Devin без расхода
+           платных токенов — экономия на рутинных правках.</p>
+      </div>
     </div>
   </div>
 </section>
