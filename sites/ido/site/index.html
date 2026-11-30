@@ -1,0 +1,549 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ИДО НГУАДИ — Институт дополнительного образования</title>
+<meta name="description" content="Профессиональная переподготовка и курсы дизайна, архитектуры и искусства в НГУАДИ. Очно в Новосибирске и онлайн из любой точки мира.">
+<link rel="icon" href="assets/logo.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+<style>
+:root{
+  --primary:#637bff; --primary-dark:#4a5fe0; --primary-soft:#ddebff;
+  --accent:#d4ff27; --accent-dark:#bfe915;
+  --ink:#181818; --navy:#201e3f; --muted:#6b6b76;
+  --surface:#f0f6ff; --card:#ffffff; --line:#e5e5ea;
+  --r-lg:28px; --r-md:20px; --r-sm:12px;
+  --shadow-1:0 1px 2px rgba(24,24,24,.06),0 8px 24px rgba(32,30,63,.08);
+  --shadow-2:0 8px 16px rgba(24,24,24,.08),0 24px 48px rgba(32,30,63,.14);
+}
+*{margin:0;padding:0;box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{font-family:'Inter',system-ui,sans-serif;color:var(--ink);
+     background:#fafbff;line-height:1.55;-webkit-font-smoothing:antialiased}
+a{color:inherit;text-decoration:none}
+img{display:block;max-width:100%}
+.wrap{max-width:1200px;margin:0 auto;padding:0 24px}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:5px 12px;
+      border-radius:999px;font-size:12px;font-weight:600;letter-spacing:.02em}
+.chip--lime{background:var(--accent);color:var(--ink)}
+.chip--soft{background:var(--primary-soft);color:var(--primary-dark)}
+.chip--ghost{background:rgba(255,255,255,.16);color:#fff;
+            backdrop-filter:blur(6px)}
+.btn{display:inline-flex;align-items:center;gap:10px;border:none;cursor:pointer;
+     font-family:inherit;font-weight:700;border-radius:999px;
+     padding:16px 32px;font-size:16px;transition:.25s ease;text-align:center}
+.btn--primary{background:var(--primary);color:#fff;box-shadow:0 8px 24px rgba(99,123,255,.4)}
+.btn--primary:hover{background:var(--primary-dark);transform:translateY(-2px);
+                    box-shadow:0 12px 32px rgba(99,123,255,.5)}
+.btn--lime{background:var(--accent);color:var(--ink)}
+.btn--lime:hover{background:var(--accent-dark);transform:translateY(-2px)}
+.btn--ghost{background:transparent;color:#fff;outline:1.5px solid rgba(255,255,255,.35)}
+.btn--ghost:hover{outline-color:#fff;background:rgba(255,255,255,.08)}
+
+/* ── шапка ─────────────────────────────── */
+header{position:sticky;top:0;z-index:50;background:rgba(255,255,255,.82);
+       backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
+.header-in{display:flex;align-items:center;gap:28px;height:72px}
+.logo{display:flex;align-items:center;gap:12px}
+.logo img{height:38px}
+.logo b{font-size:15px;font-weight:800;line-height:1.15}
+.logo small{display:block;font-size:11px;color:var(--muted);font-weight:600}
+nav{margin-left:auto;display:flex;gap:26px}
+nav a{font-size:14px;font-weight:600;color:var(--ink);opacity:.75;transition:.2s}
+nav a:hover{opacity:1;color:var(--primary)}
+.header-phone{font-weight:700;font-size:15px;white-space:nowrap}
+.header-cta{display:flex;align-items:center;gap:16px}
+@media(max-width:900px){nav{display:none}.header-phone{display:none}}
+
+/* ── hero ──────────────────────────────── */
+.hero{position:relative;overflow:hidden;
+      background:linear-gradient(135deg,#eef4ff 0%,#f8fbff 55%,#eef2ff 100%)}
+.hero::before{content:"";position:absolute;width:640px;height:640px;right:-160px;
+      top:-160px;border-radius:50%;
+      background:radial-gradient(circle,rgba(99,123,255,.22),transparent 65%)}
+.hero::after{content:"";position:absolute;width:420px;height:420px;left:-140px;
+      bottom:-200px;border-radius:50%;
+      background:radial-gradient(circle,rgba(212,255,39,.28),transparent 65%)}
+.hero-in{position:relative;z-index:1;display:grid;
+         grid-template-columns:1.05fr .95fr;gap:48px;align-items:center;
+         padding:72px 0 84px}
+.hero h1{font-size:clamp(34px,4.6vw,58px);font-weight:900;line-height:1.06;
+         letter-spacing:-.02em;margin:18px 0 20px}
+.hero h1 .hl{position:relative;white-space:nowrap}
+.hero h1 .hl::after{content:"";position:absolute;left:0;right:0;bottom:6px;
+         height:.32em;background:var(--accent);z-index:-1;border-radius:4px}
+.hero p{font-size:18px;color:var(--muted);max-width:520px;margin-bottom:34px}
+.hero-actions{display:flex;gap:14px;flex-wrap:wrap}
+.hero-meta{display:flex;gap:28px;margin-top:44px;flex-wrap:wrap}
+.hero-meta div b{display:block;font-size:26px;font-weight:800}
+.hero-meta div span{font-size:13px;color:var(--muted);font-weight:500}
+.hero-visual{position:relative}
+.hero-visual img{border-radius:var(--r-lg);box-shadow:var(--shadow-2);
+                 object-fit:cover;width:100%;aspect-ratio:4/4.6}
+.float-card{position:absolute;background:#fff;border-radius:18px;
+            padding:14px 18px;box-shadow:var(--shadow-2);
+            display:flex;gap:12px;align-items:center;font-size:13px;font-weight:600}
+.float-card .dot{width:10px;height:10px;border-radius:50%;background:var(--accent)}
+.float-card--a{left:-32px;top:36px}
+.float-card--b{right:-20px;bottom:44px}
+@media(max-width:900px){.hero-in{grid-template-columns:1fr;padding:48px 0}
+  .float-card--a{left:8px}.float-card--b{right:8px}}
+
+/* ── секции ────────────────────────────── */
+section{padding:88px 0}
+.sec-head{max-width:680px;margin-bottom:52px}
+.sec-head h2{font-size:clamp(28px,3.4vw,42px);font-weight:900;
+             letter-spacing:-.02em;line-height:1.12;margin:14px 0 14px}
+.sec-head p{color:var(--muted);font-size:17px}
+.eyebrow{font-size:13px;font-weight:800;letter-spacing:.12em;
+         text-transform:uppercase;color:var(--primary)}
+
+/* о нас */
+.features{display:grid;grid-template-columns:repeat(4,1fr);gap:20px}
+.feature{background:var(--card);border-radius:var(--r-md);padding:28px 24px;
+         box-shadow:var(--shadow-1);transition:.25s ease}
+.feature:hover{transform:translateY(-4px);box-shadow:var(--shadow-2)}
+.feature .ico{width:48px;height:48px;border-radius:14px;display:grid;
+              place-items:center;font-size:22px;background:var(--primary-soft);
+              margin-bottom:18px}
+.feature h3{font-size:17px;font-weight:800;margin-bottom:8px}
+.feature p{font-size:14px;color:var(--muted)}
+@media(max-width:900px){.features{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:560px){.features{grid-template-columns:1fr}}
+
+/* программы */
+.tabs{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:36px}
+.tab{border:1.5px solid var(--line);background:#fff;border-radius:999px;
+     padding:10px 22px;font-family:inherit;font-size:14px;font-weight:700;
+     cursor:pointer;transition:.2s;color:var(--ink)}
+.tab:hover{border-color:var(--primary);color:var(--primary)}
+.tab.on{background:var(--ink);border-color:var(--ink);color:#fff}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:24px}
+.card{background:var(--card);border-radius:var(--r-md);overflow:hidden;
+      box-shadow:var(--shadow-1);display:flex;flex-direction:column;
+      transition:.25s ease}
+.card:hover{transform:translateY(-6px);box-shadow:var(--shadow-2)}
+.card img{aspect-ratio:1000/655;object-fit:cover}
+.card-body{padding:22px;display:flex;flex-direction:column;gap:12px;flex:1}
+.card-tags{display:flex;gap:8px;flex-wrap:wrap}
+.card h3{font-size:18px;font-weight:800;line-height:1.3}
+.card-meta{display:flex;gap:14px;font-size:13px;color:var(--muted);
+           font-weight:600;flex-wrap:wrap}
+.card-foot{margin-top:auto;display:flex;align-items:center;
+           justify-content:space-between;padding-top:14px;
+           border-top:1px solid var(--line)}
+.price{font-size:20px;font-weight:900}
+.price small{font-size:13px;font-weight:600;color:var(--muted)}
+.price s{font-size:13px;color:var(--muted);font-weight:600;margin-left:6px}
+.card-link{font-size:14px;font-weight:800;color:var(--primary)}
+@media(max-width:960px){.grid{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:600px){.grid{grid-template-columns:1fr}}
+.show-all{text-align:center;margin-top:44px}
+
+/* скидки — тёмная секция */
+.promo{background:var(--navy);color:#fff;border-radius:var(--r-lg);
+       margin:0 16px;position:relative;overflow:hidden}
+.promo::before{content:"";position:absolute;width:480px;height:480px;
+       right:-120px;top:-200px;border-radius:50%;
+       background:radial-gradient(circle,rgba(212,255,39,.16),transparent 65%)}
+.promo-in{position:relative;padding:72px 64px}
+.promo-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;margin-top:44px}
+.promo-card{background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.14);
+            border-radius:var(--r-md);padding:28px;backdrop-filter:blur(8px);
+            transition:.25s ease}
+.promo-card:hover{background:rgba(255,255,255,.11);transform:translateY(-4px)}
+.promo-card .pct{font-size:40px;font-weight:900;color:var(--accent);
+                 line-height:1;margin-bottom:14px}
+.promo-card h3{font-size:17px;font-weight:800;margin-bottom:8px}
+.promo-card p{font-size:14px;color:rgba(255,255,255,.72)}
+@media(max-width:900px){.promo-grid{grid-template-columns:1fr}
+  .promo-in{padding:48px 28px}}
+
+/* заявка */
+.apply{display:grid;grid-template-columns:1fr 1fr;gap:64px;align-items:center}
+.apply-info h2{font-size:clamp(28px,3.4vw,42px);font-weight:900;
+               letter-spacing:-.02em;line-height:1.12;margin:14px 0 16px}
+.apply-info p{color:var(--muted);font-size:17px;margin-bottom:26px}
+.apply-tel{font-size:26px;font-weight:900;color:var(--primary)}
+.form{background:var(--card);border-radius:var(--r-lg);padding:40px;
+      box-shadow:var(--shadow-2)}
+.field{margin-bottom:18px}
+.field label{display:block;font-size:13px;font-weight:700;margin-bottom:7px;
+             color:var(--navy)}
+.field input,.field select{width:100%;padding:15px 16px;border-radius:var(--r-sm);
+      border:1.5px solid var(--line);font-family:inherit;font-size:15px;
+      background:#fbfcff;transition:.2s;color:var(--ink)}
+.field input:focus,.field select:focus{outline:none;border-color:var(--primary);
+      background:#fff;box-shadow:0 0 0 4px rgba(99,123,255,.15)}
+.form .btn{width:100%;justify-content:center;margin-top:8px}
+.form-note{font-size:12px;color:var(--muted);text-align:center;margin-top:14px}
+.form-note a{color:var(--primary)}
+.form-ok{display:none;text-align:center;padding:30px 0}
+.form-ok .big{font-size:44px;margin-bottom:14px}
+.form-ok h3{font-size:20px;font-weight:800;margin-bottom:8px}
+.form-ok p{color:var(--muted);font-size:14px}
+@media(max-width:900px){.apply{grid-template-columns:1fr;gap:40px}}
+
+/* footer */
+footer{background:var(--ink);color:#fff;padding:56px 0 32px}
+.foot-grid{display:grid;grid-template-columns:1.4fr 1fr 1fr;gap:40px;
+           margin-bottom:40px}
+.foot-grid h4{font-size:14px;font-weight:800;margin-bottom:16px;color:var(--accent)}
+.foot-grid a{display:block;font-size:14px;color:rgba(255,255,255,.72);
+             margin-bottom:10px;transition:.2s}
+.foot-grid a:hover{color:#fff}
+.foot-logo{display:flex;align-items:center;gap:12px;margin-bottom:16px}
+.foot-logo img{height:34px;filter:brightness(0) invert(1)}
+.foot-grid p{font-size:14px;color:rgba(255,255,255,.6);max-width:320px}
+.socials{display:flex;gap:10px;margin-top:18px}
+.socials a{width:38px;height:38px;border-radius:50%;display:grid;
+   place-items:center;background:rgba(255,255,255,.1);font-size:14px;
+   font-weight:800;margin:0}
+.socials a:hover{background:var(--primary)}
+.foot-bottom{border-top:1px solid rgba(255,255,255,.12);padding-top:24px;
+     display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;
+     font-size:13px;color:rgba(255,255,255,.5)}
+@media(max-width:800px){.foot-grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap header-in">
+    <a class="logo" href="#top">
+      <img src="assets/logo.png" alt="ИДО НГУАДИ">
+      <b>ИДО НГУАДИ<small>Институт дополнительного образования</small></b>
+    </a>
+    <nav>
+      <a href="#about">О нас</a>
+      <a href="#programs">Программы</a>
+      <a href="#promo">Скидки</a>
+      <a href="#apply">Заявка</a>
+      <a href="#contacts">Контакты</a>
+    </nav>
+    <div class="header-cta">
+      <a class="header-phone" href="tel:+73832093110">+7 (383) 209-31-10</a>
+      <a class="btn btn--primary" style="padding:11px 22px;font-size:14px" href="#apply">Оставить заявку</a>
+    </div>
+  </div>
+</header>
+
+<!-- ── hero ── -->
+<div class="hero" id="top">
+  <div class="wrap hero-in">
+    <div>
+      <span class="chip chip--soft">🎓 Институт дополнительного образования НГУАДИ</span>
+      <h1>Получи профессию <span class="hl">дизайнера</span> в НГУАДИ</h1>
+      <p>Профессиональная переподготовка и повышение квалификации по дизайну,
+         архитектуре и искусству. Очно в Новосибирске и онлайн —
+         из любой точки мира.</p>
+      <div class="hero-actions">
+        <a class="btn btn--primary" href="#programs">Выбрать программу</a>
+        <a class="btn" style="background:#fff;box-shadow:var(--shadow-1);color:var(--ink)" href="#apply">Оставить заявку</a>
+      </div>
+      <div class="hero-meta">
+        <div><b>50+</b><span>программ обучения</span></div>
+        <div><b>520 ч</b><span>профпереподготовка</span></div>
+        <div><b>2</b><span>бесплатных курса</span></div>
+      </div>
+    </div>
+    <div class="hero-visual">
+      <img src="assets/hero.png" alt="Обучение дизайну в ИДО НГУАДИ">
+      <div class="float-card float-card--a"><span class="dot"></span>Набор 2026/27 открыт</div>
+      <div class="float-card float-card--b"><span class="dot"></span>Диплом о переподготовке</div>
+    </div>
+  </div>
+</div>
+
+<!-- ── о нас ── -->
+<section id="about">
+  <div class="wrap">
+    <div class="sec-head">
+      <div class="eyebrow">О нас</div>
+      <h2>Институт дополнительного образования при НГУАДИ</h2>
+      <p>ФГБОУ ВО «Новосибирский государственный университет архитектуры,
+         дизайна и искусств». Учим дизайну, архитектуре и искусству — от
+         первых шагов до профессионального диплома.</p>
+    </div>
+    <div class="features">
+      <div class="feature"><div class="ico">📜</div>
+        <h3>Лицензия и диплом</h3>
+        <p>Обучение по лицензии на образовательную деятельность, дипломы
+           о профпереподготовке и удостоверения установленного образца.</p></div>
+      <div class="feature"><div class="ico">👩‍🏫</div>
+        <h3>Преподаватели-практики</h3>
+        <p>Профильные архитекторы, дизайнеры и художники НГУАДИ —
+           с реальными проектами и педагогическим опытом.</p></div>
+      <div class="feature"><div class="ico">🌐</div>
+        <h3>Очно и онлайн</h3>
+        <p>Очные занятия в мастерских университета и дистанционные
+           программы в электронной среде ЭИОС ИДО.</p></div>
+      <div class="feature"><div class="ico">🚀</div>
+        <h3>С нуля до профи</h3>
+        <p>Бесплатные стартовые курсы, базовые и продвинутые уровни —
+           маршрут под любой бэкграунд и цель.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- ── программы ── -->
+<section id="programs" style="background:var(--surface)">
+  <div class="wrap">
+    <div class="sec-head">
+      <div class="eyebrow">Программы</div>
+      <h2>Направления обучения</h2>
+      <p>Переподготовка 520 часов, курсы повышения квалификации и
+         короткие онлайн-программы. Цены — по данным ido.nsuada.ru.</p>
+    </div>
+    <div class="tabs" id="tabs">
+      <button class="tab on" data-f="all">Все</button>
+      <button class="tab" data-f="retrain">Переподготовка</button>
+      <button class="tab" data-f="offline">Очные курсы</button>
+      <button class="tab" data-f="online">Онлайн-курсы</button>
+      <button class="tab" data-f="free">Бесплатные</button>
+    </div>
+    <div class="grid" id="grid">
+
+      <div class="card" data-cat="retrain">
+        <img src="assets/prog-design.png" alt="Дизайн интерьера">
+        <div class="card-body">
+          <div class="card-tags"><span class="chip chip--lime">Хит</span>
+            <span class="chip chip--soft">Очно / онлайн</span></div>
+          <h3>Дизайн интерьера</h3>
+          <div class="card-meta"><span>⏱ 10 месяцев</span><span>📚 520 ч</span><span>Базовый</span></div>
+          <div class="card-foot"><div class="price">139 000 ₽<small> / курс</small></div>
+            <a class="card-link" href="#apply">Записаться →</a></div>
+        </div>
+      </div>
+
+      <div class="card" data-cat="retrain">
+        <img src="assets/prog-landscape.png" alt="Ландшафтный дизайн">
+        <div class="card-body">
+          <div class="card-tags"><span class="chip chip--soft">Очный</span></div>
+          <h3>Ландшафтный дизайн</h3>
+          <div class="card-meta"><span>⏱ 10 месяцев</span><span>📚 520 ч</span><span>Базовый</span></div>
+          <div class="card-foot"><div class="price">125 000 ₽<small> / курс</small></div>
+            <a class="card-link" href="#apply">Записаться →</a></div>
+        </div>
+      </div>
+
+      <div class="card" data-cat="retrain offline">
+        <img src="assets/prog-3d.png" alt="3D-моделирование и визуализация">
+        <div class="card-body">
+          <div class="card-tags"><span class="chip chip--soft">Онлайн</span></div>
+          <h3>Интерьерное 3D-моделирование и визуализация</h3>
+          <div class="card-meta"><span>⏱ 6 месяцев</span><span>📚 320 ч</span><span>Базовый</span></div>
+          <div class="card-foot"><div class="price">54 000 ₽<small> / курс</small></div>
+            <a class="card-link" href="#apply">Записаться →</a></div>
+        </div>
+      </div>
+
+      <div class="card" data-cat="offline">
+        <img src="assets/prog-sketch.png" alt="Скетчинг для дизайнера интерьера">
+        <div class="card-body">
+          <div class="card-tags"><span class="chip chip--soft">Очный</span>
+            <span class="chip chip--soft">Продвинутый</span></div>
+          <h3>Скетчинг для дизайнера интерьера</h3>
+          <div class="card-meta"><span>⏱ 2 месяца</span><span>📚 72 ч</span></div>
+          <div class="card-foot"><div class="price">16 000 ₽<small> / курс</small></div>
+            <a class="card-link" href="#apply">Записаться →</a></div>
+        </div>
+      </div>
+
+      <div class="card" data-cat="online">
+        <img src="assets/prog-photoshop.png" alt="Photoshop для дизайнера интерьера">
+        <div class="card-body">
+          <div class="card-tags"><span class="chip chip--soft">Онлайн</span>
+            <span class="chip chip--soft">Продвинутый</span></div>
+          <h3>Photoshop для дизайнера интерьера</h3>
+          <div class="card-meta"><span>⏱ 2 месяца</span><span>📚 72 ч</span></div>
+          <div class="card-foot"><div class="price">14 500 ₽<small> / курс</small></div>
+            <a class="card-link" href="#apply">Записаться →</a></div>
+        </div>
+      </div>
+
+      <div class="card" data-cat="online">
+        <img src="assets/prog-history.png" alt="История архитектуры и искусств">
+        <div class="card-body">
+          <div class="card-tags"><span class="chip chip--soft">Онлайн</span></div>
+          <h3>История архитектуры и искусств</h3>
+          <div class="card-meta"><span>⏱ 2 месяца</span><span>📚 72 ч</span><span>Базовый</span></div>
+          <div class="card-foot"><div class="price">9 000 ₽<small> / курс</small></div>
+            <a class="card-link" href="#apply">Записаться →</a></div>
+        </div>
+      </div>
+
+      <div class="card" data-cat="free online">
+        <img src="assets/free-first-step.png" alt="Дизайн интерьера: первый шаг в профессию">
+        <div class="card-body">
+          <div class="card-tags"><span class="chip chip--lime">Бесплатно</span>
+            <span class="chip chip--soft">Онлайн</span></div>
+          <h3>Дизайн интерьера: первый шаг в профессию</h3>
+          <div class="card-meta"><span>⏱ 11 видео-уроков</span><span>Базовый</span></div>
+          <div class="card-foot"><div class="price">0 ₽<small> / курс</small></div>
+            <a class="card-link" href="#apply">Начать →</a></div>
+        </div>
+      </div>
+
+      <div class="card" data-cat="offline">
+        <img src="assets/prog-design.png" alt="Академический рисунок и живопись">
+        <div class="card-body">
+          <div class="card-tags"><span class="chip chip--soft">Очный</span></div>
+          <h3>Академический рисунок и живопись</h3>
+          <div class="card-meta"><span>⏱ 4 месяца</span><span>📚 64 ч</span><span>Базовый</span></div>
+          <div class="card-foot"><div class="price">24 000 ₽<small> / курс</small></div>
+            <a class="card-link" href="#apply">Записаться →</a></div>
+        </div>
+      </div>
+
+      <div class="card" data-cat="online">
+        <img src="assets/prog-3d.png" alt="3D-моделирование в Blender">
+        <div class="card-body">
+          <div class="card-tags"><span class="chip chip--soft">Онлайн</span></div>
+          <h3>3D-моделирование в Blender</h3>
+          <div class="card-meta"><span>⏱ 2 месяца</span><span>📚 72 ч</span><span>Базовый</span></div>
+          <div class="card-foot"><div class="price">9 000 ₽<small> / курс</small></div>
+            <a class="card-link" href="#apply">Записаться →</a></div>
+        </div>
+      </div>
+
+    </div>
+    <div class="show-all">
+      <a class="btn" style="background:#fff;box-shadow:var(--shadow-1);color:var(--ink)"
+         href="https://ido.nsuada.ru/programmy/" target="_blank" rel="noopener">
+         Все 50+ программ на ido.nsuada.ru →</a>
+    </div>
+  </div>
+</section>
+
+<!-- ── скидки ── -->
+<section id="promo" style="padding-top:0">
+  <div class="promo">
+    <div class="promo-in">
+      <span class="chip chip--ghost">💸 Скидки и льготы</span>
+      <h2 style="font-size:clamp(26px,3vw,38px);font-weight:900;
+                 letter-spacing:-.02em;margin-top:16px">Учиться выгодно</h2>
+      <p style="color:rgba(255,255,255,.72);font-size:17px;max-width:560px;margin-top:10px">
+        Рассрочка от университета и скидки на программы — уточняйте
+        условия у менеджеров при подаче заявки.</p>
+      <div class="promo-grid">
+        <div class="promo-card"><div class="pct">−10%</div>
+          <h3>Студентам и выпускникам НГУАДИ</h3>
+          <p>Скидка на все программы ДПО при предъявлении студенческого
+             билета или диплома университета.</p></div>
+        <div class="promo-card"><div class="pct">−15%</div>
+          <h3>При полной оплате курса</h3>
+          <p>Единовременная оплата длинной программы переподготовки —
+           дешевле, чем помесячный план.</p></div>
+        <div class="promo-card"><div class="pct">0 ₽</div>
+          <h3>Рассрочка без переплаты</h3>
+          <p>Разбейте оплату программы на месячные платежи —
+           без банков и процентов.</p></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ── заявка ── -->
+<section id="apply" style="padding-top:0">
+  <div class="wrap apply">
+    <div class="apply-info">
+      <div class="eyebrow">Заявка</div>
+      <h2>Оставьте заявку — перезвоним и подберём программу</h2>
+      <p>Расскажем о наборе, расписании и скидках, поможем выбрать
+         формат обучения и оформить документы.</p>
+      <a class="apply-tel" href="tel:+73832093110">+7 (383) 209-31-10</a>
+      <p style="margin-top:10px;font-size:14px">
+        Telegram, VK и MAX — ссылки внизу страницы.</p>
+    </div>
+    <form class="form" id="leadForm">
+      <div id="formFields">
+        <div class="field"><label for="fName">Имя</label>
+          <input id="fName" type="text" placeholder="Как к вам обращаться" required></div>
+        <div class="field"><label for="fPhone">Телефон</label>
+          <input id="fPhone" type="tel" placeholder="+7 (___) ___-__-__" required></div>
+        <div class="field"><label for="fProg">Интересующая программа</label>
+          <select id="fProg">
+            <option>Дизайн интерьера — 139 000 ₽</option>
+            <option>Ландшафтный дизайн — 125 000 ₽</option>
+            <option>Интерьерное 3D и визуализация — 54 000 ₽</option>
+            <option>Скетчинг для дизайнера — 16 000 ₽</option>
+            <option>Photoshop для дизайнера — 14 500 ₽</option>
+            <option>Бесплатный курс «Первый шаг»</option>
+            <option>Другое / пока не знаю</option>
+          </select></div>
+        <button class="btn btn--primary" type="submit">Отправить заявку</button>
+        <div class="form-note">Нажимая кнопку, вы соглашаетесь с
+          <a href="https://ido.nsuada.ru/politics/" target="_blank" rel="noopener">политикой
+          обработки персональных данных</a>.</div>
+      </div>
+      <div class="form-ok" id="formOk">
+        <div class="big">🎉</div>
+        <h3>Заявка отправлена!</h3>
+        <p>Менеджер ИДО свяжется с вами в ближайшее время.</p>
+      </div>
+    </form>
+  </div>
+</section>
+
+<!-- ── footer ── -->
+<footer id="contacts">
+  <div class="wrap">
+    <div class="foot-grid">
+      <div>
+        <div class="foot-logo"><img src="assets/logo.png" alt="ИДО НГУАДИ"></div>
+        <p>Институт дополнительного образования ФГБОУ ВО «НГУАДИ» —
+           дополнительное профессиональное образование по дизайну,
+           архитектуре и искусству.</p>
+        <div class="socials">
+          <a href="https://t.me/+79139235077" target="_blank" rel="noopener" title="Telegram">T</a>
+          <a href="https://vk.com/ido.nsuada" target="_blank" rel="noopener" title="VK">V</a>
+          <a href="https://max.ru/u/f9LHodD0cOIeXcY1HBm7Bog2oQXSW_D-J7LIRLMvePs7Lplayjk4c2RbBvU" target="_blank" rel="noopener" title="MAX">M</a>
+        </div>
+      </div>
+      <div>
+        <h4>Институт</h4>
+        <a href="https://ido.nsuada.ru/about/faculty/" target="_blank" rel="noopener">О факультете</a>
+        <a href="https://ido.nsuada.ru/programmy/" target="_blank" rel="noopener">Все программы</a>
+        <a href="https://ido.nsuada.ru/raspisanie/" target="_blank" rel="noopener">Расписание</a>
+        <a href="https://ido.nsuada.ru/litsenziya/" target="_blank" rel="noopener">Лицензия</a>
+        <a href="https://online.nsuada.ru/" target="_blank" rel="noopener">ЭИОС ИДО</a>
+      </div>
+      <div>
+        <h4>Контакты</h4>
+        <a href="tel:+73832093110">+7 (383) 209-31-10</a>
+        <a href="https://ido.nsuada.ru/kontakty/" target="_blank" rel="noopener">Как нас найти</a>
+        <a href="https://ido.nsuada.ru/personal/" target="_blank" rel="noopener">Личный кабинет</a>
+      </div>
+    </div>
+    <div class="foot-bottom">
+      <span>© ФГБОУ ВО НГУАДИ, 2023–2026 · Демо-лендинг по материалам ido.nsuada.ru</span>
+      <a href="https://ido.nsuada.ru/politics/" target="_blank" rel="noopener" style="display:inline">Политика конфиденциальности</a>
+    </div>
+  </div>
+</footer>
+
+<script>
+// фильтр программ по категориям
+const tabs = document.querySelectorAll('#tabs .tab');
+const cards = document.querySelectorAll('#grid .card');
+tabs.forEach(t => t.addEventListener('click', () => {
+  tabs.forEach(x => x.classList.remove('on'));
+  t.classList.add('on');
+  const f = t.dataset.f;
+  cards.forEach(c => {
+    c.style.display = (f === 'all' || c.dataset.cat.includes(f)) ? '' : 'none';
+  });
+}));
+// визуальная отправка формы (бэкенд не подключён)
+document.getElementById('leadForm').addEventListener('submit', e => {
+  e.preventDefault();
+  document.getElementById('formFields').style.display = 'none';
+  document.getElementById('formOk').style.display = 'block';
+});
+</script>
+</body>
+</html>

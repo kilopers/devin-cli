@@ -12,6 +12,12 @@ http:
       service: devin-dev
       tls:
         certResolver: le
+    jarvis:
+      rule: "Host(`jarvis.ai.kilop.ru`)"
+      entryPoints: [websecure]
+      service: jarvis
+      tls:
+        certResolver: le
     mihomo:
       rule: "Host(`mihomo.ai.kilop.ru`)"
       entryPoints: [websecure]
@@ -28,6 +34,12 @@ http:
       rule: "Host(`santeh.ai.kilop.ru`)"
       entryPoints: [websecure]
       service: santeh
+      tls:
+        certResolver: le
+    ido:
+      rule: "Host(`ido.ai.kilop.ru`)"
+      entryPoints: [websecure]
+      service: ido
       tls:
         certResolver: le
     techcontrol:
@@ -126,6 +138,25 @@ http:
       middlewares: [wt-strip]
       tls:
         certResolver: le
+    chat:
+      rule: "Host(`chat.ai.kilop.ru`)"
+      entryPoints: [websecure]
+      service: chat
+      tls:
+        certResolver: le
+    chat-watchtower:
+      rule: "Host(`chat.ai.kilop.ru`) && PathPrefix(`/_watchtower`)"
+      entryPoints: [websecure]
+      service: chat-watchtower
+      middlewares: [wt-strip]
+      tls:
+        certResolver: le
+    chat-adminer:
+      rule: "Host(`chat-adminer.ai.kilop.ru`)"
+      entryPoints: [websecure]
+      service: chat-adminer
+      tls:
+        certResolver: le
   middlewares:
     wt-strip:
       stripPrefix:
@@ -139,6 +170,10 @@ http:
       loadBalancer:
         servers:
           - url: "http://host.docker.internal:8390"
+    jarvis:
+      loadBalancer:
+        servers:
+          - url: "http://jarvis-app:8080"
     mihomo:
       loadBalancer:
         servers:
@@ -151,6 +186,10 @@ http:
       loadBalancer:
         servers:
           - url: "http://host.docker.internal:8093"
+    ido:
+      loadBalancer:
+        servers:
+          - url: "http://host.docker.internal:8094"
     techcontrol:
       loadBalancer:
         servers:
@@ -211,3 +250,15 @@ http:
       loadBalancer:
         servers:
           - url: "http://host.docker.internal:8361"
+    chat:
+      loadBalancer:
+        servers:
+          - url: "http://host.docker.internal:8351"
+    chat-watchtower:
+      loadBalancer:
+        servers:
+          - url: "http://host.docker.internal:8352"
+    chat-adminer:
+      loadBalancer:
+        servers:
+          - url: "http://host.docker.internal:8353"
