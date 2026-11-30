@@ -201,6 +201,37 @@ section[id]{scroll-margin-top:80px}
 .cta p{color:#c9c9e8;max-width:560px;margin:0 auto 32px;position:relative}
 .cta .hero-btns{margin-bottom:0;position:relative}
 
+/* модалка контактов */
+.modal-back{position:fixed;inset:0;z-index:100;background:rgba(20,19,50,.6);
+      backdrop-filter:blur(6px);display:flex;align-items:center;
+      justify-content:center;padding:24px;opacity:0;pointer-events:none;
+      transition:.25s ease}
+.modal-back.open{opacity:1;pointer-events:auto}
+.modal{background:#fff;border-radius:var(--r-lg);max-width:440px;width:100%;
+      padding:40px 36px;text-align:center;position:relative;
+      box-shadow:var(--shadow-2);transform:translateY(14px);transition:.25s ease}
+.modal-back.open .modal{transform:none}
+.modal h3{font-size:26px;font-weight:900;letter-spacing:-.02em;margin:14px 0 8px}
+.modal p{color:var(--muted);font-size:15px;margin-bottom:26px}
+.modal-x{position:absolute;top:14px;right:14px;width:34px;height:34px;
+      border:none;border-radius:10px;background:var(--surface);color:var(--muted);
+      font-size:17px;cursor:pointer;line-height:1}
+.modal-x:hover{background:var(--line);color:var(--ink)}
+.contact-btn{display:flex;align-items:center;gap:14px;padding:16px 20px;
+      border-radius:var(--r-sm);margin-bottom:12px;text-align:left;
+      transition:.2s ease;border:1.5px solid var(--line)}
+.contact-btn:hover{transform:translateY(-2px);box-shadow:var(--shadow-1);
+      border-color:transparent}
+.contact-btn .ci{width:44px;height:44px;border-radius:12px;flex-shrink:0;
+      display:flex;align-items:center;justify-content:center;font-size:21px}
+.contact-btn.tg .ci{background:#e3f0ff}
+.contact-btn.tel .ci{background:#efffc2}
+.contact-btn b{display:block;font-size:16px;font-weight:800}
+.contact-btn span{font-size:13px;color:var(--muted)}
+.contact-btn .arr{margin-left:auto;color:var(--muted);font-weight:700}
+.modal-foot{margin-top:18px;font-size:13px;color:var(--muted)}
+.modal-foot a{color:var(--primary);font-weight:700}
+
 /* футер */
 footer{border-top:1px solid var(--line);padding:32px 0;color:var(--muted);
        font-size:13px}
@@ -225,7 +256,7 @@ footer{border-top:1px solid var(--line);padding:32px 0;color:var(--muted);
       <a href="#price">Тариф</a>
     </nav>
     <div class="header-cta">
-      <a class="btn btn--primary" href="https://ai.kilop.ru">Открыть панель</a>
+      <a class="btn btn--primary" href="#contact" onclick="return openContact(event)">Открыть панель</a>
     </div>
   </div>
 </header>
@@ -242,7 +273,7 @@ footer{border-top:1px solid var(--line);padding:32px 0;color:var(--muted);
     <p>WebDev ставит задачи AI-разработчику по любому проекту: пишет код,
        собирает, деплоит, отчитывается. Вы руководите — он делает.</p>
     <div class="hero-btns">
-      <a class="btn btn--lime" href="https://ai.kilop.ru">Войти в панель →</a>
+      <a class="btn btn--lime" href="#contact" onclick="return openContact(event)">Войти в панель →</a>
       <a class="btn btn--ghost" href="#features">Возможности</a>
     </div>
   </div>
@@ -426,7 +457,7 @@ $ git push origin dev
         <li>Настройка, обновления и поддержка инфраструктуры — на нас</li>
       </ul>
       <div class="hero-btns">
-        <a class="btn btn--lime" href="https://ai.kilop.ru">Попробовать →</a>
+        <a class="btn btn--lime" href="#contact" onclick="return openContact(event)">Попробовать →</a>
       </div>
     </div>
   </div>
@@ -441,7 +472,7 @@ $ git push origin dev
       <p>WebDev уже ведёт десятки проектов: от лендингов до сервисов
          с CI/CD. Поставьте первую задачу — и заберите время обратно.</p>
       <div class="hero-btns">
-        <a class="btn btn--lime" href="https://ai.kilop.ru">Открыть панель →</a>
+        <a class="btn btn--lime" href="#contact" onclick="return openContact(event)">Открыть панель →</a>
       </div>
     </div>
   </div>
@@ -457,6 +488,47 @@ $ git push origin dev
     </nav>
   </div>
 </footer>
+
+<!-- ═══ МОДАЛКА КОНТАКТОВ ═══ -->
+<div class="modal-back" id="contactModal" onclick="if(event.target===this)closeContact()">
+  <div class="modal" role="dialog" aria-modal="true" aria-label="Контакты">
+    <button class="modal-x" onclick="closeContact()" aria-label="Закрыть">✕</button>
+    <span class="chip chip--lime">Связаться с нами</span>
+    <h3>Подключим за один день</h3>
+    <p>Напишите или позвоните — обсудим ваши проекты
+       и выдадим доступ к панели.</p>
+    <a class="contact-btn tg" href="https://t.me/kiloper" target="_blank" rel="noopener">
+      <span class="ci">✈️</span>
+      <span><b>Telegram</b><span>@kiloper — быстрее всего</span></span>
+      <span class="arr">→</span>
+    </a>
+    <a class="contact-btn tel" href="tel:+79673057770">
+      <span class="ci">📞</span>
+      <span><b>+7 967 305-77-70</b><span>звонок или WhatsApp</span></span>
+      <span class="arr">→</span>
+    </a>
+    <div class="modal-foot">Уже есть доступ?
+      <a href="https://ai.kilop.ru">Войти в панель →</a></div>
+  </div>
+</div>
+
+<script>
+function openContact(e){
+  if(e) e.preventDefault();
+  document.getElementById('contactModal').classList.add('open');
+  return false;
+}
+function closeContact(){
+  document.getElementById('contactModal').classList.remove('open');
+}
+document.addEventListener('keydown',function(e){
+  if(e.key==='Escape') closeContact();
+});
+if(location.hash==='#contact'){
+  history.replaceState(null,'',location.pathname);
+  openContact();
+}
+</script>
 
 </body>
 </html>
