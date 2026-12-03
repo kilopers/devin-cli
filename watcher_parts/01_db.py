@@ -1016,23 +1016,50 @@ def _sess_gate_release(key: str | None) -> None:
             _SESS_GATES_CV.notify_all()
 
 
+RO_MODES = ("ask", "plan")
+
+
+def _task_ro(task: dict) -> bool:
+    """Read-only задача (режим «спросить»/«план»): не пишет в workdir
+    (permission read-only держится на промпте) и может идти ПАРАЛЛЕЛЬНО
+    с другими задачами того же проекта — и read-only, и пишущими.
+    Режим — по цепочке override(opts.mode) → tasks.reply_mode →
+    дефолты колонки (тема → проект → глобальные)."""
+    try:
+        opts = json.loads(kv_get(f"opts:{task.get('stem')}") or "{}")
+    except (ValueError, TypeError):
+        opts = {}
+    m = ((opts.get("mode") or task.get("reply_mode") or "").strip()
+         or _eff_topic_defaults(task.get("project"),
+                                task.get("topic_id"))["reply_mode"])
+    return m in RO_MODES
+
+
 def claim_task() -> dict | None:
     """Атомарно забрать из очереди задачу проекта, который сейчас не
     выполняется. UPDATE-first: второй воркер ту же задачу не ухватит.
-    None — очередь пуста или все взятые проекты заняты."""
+    None — очередь пуста или все взятые проекты заняты.
+    Read-only задачи (ask/plan) проект НЕ резервируют и резерв
+    игнорируют — несколько таких задач одного проекта идут
+    параллельно (в пределах WORKER_THREADS); пишущие (code) —
+    строго по очереди."""
     ingest_inbox_files()
-    rows = db_query("SELECT stem, project FROM tasks"
+    rows = db_query("SELECT stem, project, reply_mode, topic_id"
+                    " FROM tasks"
                     " WHERE status='queued' ORDER BY created LIMIT 20")
     for r in rows:
         proj = r.get("project") or ""
+        ro = _task_ro(r)
         with _run_lock:
-            if proj in RUNNING_PROJS:
+            if proj in RUNNING_PROJS and not ro:
                 continue                    # этот проект уже в работе
             # резерв проекта сразу, ДО UPDATE: между старыми check и
             # add() было окно гонки — два воркера проходили проверку
             # одновременно и брали задачи ОДНОГО проекта параллельно
-            # (та же сессия → «session locked»)
-            RUNNING_PROJS.add(proj)
+            # (та же сессия → «session locked»). read-only задачи не
+            # резервируют: писать не должны, конфликтовать не с чем
+            if not ro:
+                RUNNING_PROJS.add(proj)
         got = db_exec("UPDATE tasks SET status='running', started=%s"
                       " WHERE stem=%s AND status='queued'",
                       (time.time(), r["stem"]))
@@ -1272,6 +1299,14 @@ def run_task(task: dict) -> None:
                      if tr and not own_sess else None)
     # тема, к чьему session_id пиннется задача; None — общий пин
     pin_tid = tid if own_sess else attach_id
+    # read-only задача (спросить/план): идёт параллельно с другими
+    # задачами проекта (см. claim_task). Резюме сессии при этом
+    # СОХРАНЯЕТСЯ — диалог в колонке не теряет контекст; параллельность
+    # получается между РАЗНЫМИ сессиями (колонками/темами проекта),
+    # а задачи одной колонки упорядочиваются сессионным гейтом ниже
+    mode_eff = ((opts.get("mode") or task.get("reply_mode") or "").strip()
+                or _eff_topic_defaults(tproj, tid)["reply_mode"])
+    ro = mode_eff in RO_MODES
     resume_id = ""
     if not opts.get("model"):
         if pin_tid:
@@ -1280,7 +1315,7 @@ def run_task(task: dict) -> None:
                               " WHERE id=%s", (pin_tid,))
             resume_id = (tr[0]["session_id"] if tr else "") or ""
         elif continue_mode():
-            resume_id = kv_get(f"tsess:{tproj or ''}")
+            resume_id = kv_get(_tsess_key(tproj, task_user))
     resume_id = re.sub(r"[^A-Za-z0-9_-]+", "", resume_id or "")
     # модель: оверрайд → задача → дефолт движка; у не-devin движков
     # чужой id (наследованный от колонки) меняем на default_model
@@ -1395,10 +1430,22 @@ def run_task(task: dict) -> None:
     # (ключ = её id), --continue — к «последней сессии каталога»
     # агента, поэтому все continue-прогоны одного движка идут строго
     # по очереди; свежая сессия (None) — без ожидания
-    sess_key = (f"sess:{akey}:{resume_id}" if resume_id
-                else (f"cont:{akey}"
-                      if (ext or (not pin_tid and continue_mode()))
-                         and not opts.get("model") else None))
+    if resume_id:
+        sess_key = f"sess:{akey}:{resume_id}"
+    elif ro and pin_tid:
+        # read-only задачи темы без пина сессии: сериализуем старты по
+        # ключу колонки — первая успевает запинить свою сессию, иначе
+        # последовательные задачи одной колонки разъезжаются по разным
+        # свежим сессиям и диалог теряет контекст
+        sess_key = f"ro:{akey}:{tproj}:{pin_tid}"
+    elif ro and not pin_tid and not continue_mode() and not ext:
+        # то же для «главной» без режима продолжения
+        sess_key = f"ro:{akey}:{tproj}:main"
+    elif (ext or (not pin_tid and continue_mode())) \
+            and not opts.get("model"):
+        sess_key = f"cont:{akey}"
+    else:
+        sess_key = None
     _sess_gate_acquire(sess_key, name)
     try:
         mcp_restore = _mcp_apply(tproj, ag)
@@ -1419,7 +1466,7 @@ def run_task(task: dict) -> None:
                             (time.time(), pin_tid))
                 else:
                     db_exec("DELETE FROM kv WHERE k=%s",
-                            (f"tsess:{tproj or ''}",))
+                            (_tsess_key(tproj, task_user),))
                 env2 = dict(env)
                 env2["DEVIN_EXTRA_ARGS"] = re.sub(
                     r"\s*--resume\s+\S+", "",
@@ -1519,7 +1566,7 @@ def run_task(task: dict) -> None:
             db_exec("UPDATE topics SET session_id=%s, updated=%s"
                     " WHERE id=%s", (sid, time.time(), pin_tid))
         else:
-            kv_set(f"tsess:{tproj or ''}", sid)
+            kv_set(_tsess_key(tproj, task_user), sid)
     with _run_lock:
         RUNNING_PROJS.discard(tproj or "")
         RUNNING_STEMS.discard(stem)

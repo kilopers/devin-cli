@@ -55,10 +55,12 @@ GIT_DIRECT=(env -u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy -u NO_
 
 # --- 1. get the repo -------------------------------------------------------
 if [ ! -d "$WORKDIR/.git" ]; then
-    if [ -n "${GIT_REPO_URL:-}" ]; then
+    if [ -n "${GIT_REPO_URL:-}" ] && { [ ! -d "$WORKDIR" ] || [ -z "$(ls -A "$WORKDIR" 2>/dev/null)" ]; }; then
         log "Cloning $GIT_REPO_URL -> $WORKDIR"
         mkdir -p "$WORKDIR"
         "${GIT_DIRECT[@]}" clone ${GIT_BRANCH:+--branch "$GIT_BRANCH"} "$GIT_REPO_URL" "$WORKDIR"
+    elif [ -d "$WORKDIR" ] && [ -n "$(ls -A "$WORKDIR" 2>/dev/null)" ]; then
+        warn "$WORKDIR is a local project without .git — no clone, pull or push."
     else
         die "$WORKDIR is not a git repository. Mount one with -v /path/to/repo:$WORKDIR or set GIT_REPO_URL."
     fi
@@ -72,7 +74,7 @@ if git rev-parse --abbrev-ref '@{u}' >/dev/null 2>&1; then
 else
     warn "No upstream configured for the current branch — skipping git pull."
 fi
-log "HEAD: $(git log -1 --oneline)"
+[ -d .git ] && log "HEAD: $(git log -1 --oneline)"
 
 # --- 3. auth check ---------------------------------------------------------
 command -v claude >/dev/null 2>&1 \

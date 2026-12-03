@@ -103,6 +103,10 @@ def _api_project_settings_get():
                                       f"colfull:{p}") or "",
                     "seltopic": us_get(_current_user(),
                                        f"seltopic:{p}") or "",
+                    "draft": us_get(_current_user(),
+                                    f"draft:{p}") or "",
+                    "stt_result": us_get(_current_user(),
+                                         f"stt_result:{p}") or "",
                     "model": pj_get(p, "model"),
                     "agent": pj_get(p, "agent"),
                     "reply_mode": pj_get(p, "reply_mode"),
@@ -182,10 +186,136 @@ def _api_project_settings_set():
             return jsonify({"ok": False,
                             "error": "seltopic: «main» или id темы"}), 400
         us_set(_current_user(), f"seltopic:{p}", v)
+    # черновик композера — настройка юзера+проекта (v2.4.20),
+    # синхронизируется между устройствами
+    if "draft" in body:
+        us_set(_current_user(), f"draft:{p}",
+               str(body.get("draft") or "")[:20000])
+    # «входящее» распознавание: композер забирает текст и чистит
+    # ключ пустой строкой (v2.4.23)
+    if "stt_result" in body:
+        us_set(_current_user(), f"stt_result:{p}",
+               str(body.get("stt_result") or "")[:20000])
     return jsonify({"ok": True})
 
 
 PROTECTED_PROJECTS = {"devin-cli"}   # сам воркер — удалить нельзя
+
+
+# --- project scoped actions: кнопки-скрипты в интерфейсе проекта -------
+#
+# Манифест действий — .devin/actions.json в корне репозитория проекта
+# (версионируется вместе с кодом, агент может сам дописывать кнопки)
+# плюс оверрайд/дополнение из kv pj:<p>.actions (JSON-массив — можно
+# держать проектные кнопки без коммита). Элемент массива:
+#   {"id":"pull","label":"git pull","icon":"⬇","cmd":"git pull --ff-only",
+#    "dir":".",          # подкаталог репа, дефолт корень
+#    "timeout":120,      # сек, cap 600
+#    "confirm":true,     # диалог «точно?» перед запуском
+#    "host":true,        # выполнить на хосте через SSH вместо контейнера
+#    "output":true}      # показать хвост вывода (дефолт вкл)
+def _proj_actions(p: str) -> list:
+    acts = []
+    man = PROJECTS_ROOT and (PROJECTS_ROOT / p / ".devin" / "actions.json")
+    if man and man.is_file():
+        try:
+            acts += json.loads(man.read_text(encoding="utf-8"))
+        except Exception:
+            pass
+    try:
+        kv = json.loads(pj_get(p, "actions") or "[]")
+        if isinstance(kv, list):
+            acts += kv
+    except Exception:
+        pass
+    out, seen = [], set()
+    for a in acts:
+        if not isinstance(a, dict):
+            continue
+        aid = str(a.get("id") or "")[:40]
+        cmd = str(a.get("cmd") or "")[:2000]
+        if not aid or not cmd or aid in seen:
+            continue
+        seen.add(aid)
+        try:
+            to = min(max(int(a.get("timeout") or 120), 5), 600)
+        except (TypeError, ValueError):
+            to = 120
+        out.append({"id": aid,
+                    "label": str(a.get("label") or aid)[:60],
+                    "icon": str(a.get("icon") or "⚡")[:8],
+                    "cmd": cmd,
+                    "dir": str(a.get("dir") or "")[:200],
+                    "host": bool(a.get("host")),
+                    "confirm": bool(a.get("confirm")),
+                    "output": bool(a.get("output", True)),
+                    "timeout": to})
+    return out[:20]
+
+
+@app.get("/api/actions")
+@login_required
+def _api_actions():
+    p = (request.args.get("project") or "").strip()
+    if not p or not _owns_project(p):
+        return jsonify({"ok": False, "error": "нет доступа"}), 403
+    acts = [{k: v for k, v in a.items() if k != "cmd"}
+            for a in _proj_actions(p)]
+    # последний прогон каждой кнопки — бейдж «✓ 5 мин назад»
+    last = {}
+    for a in acts:
+        try:
+            last[a["id"]] = json.loads(
+                pj_get(p, f"action_last:{a['id']}") or "{}")
+        except Exception:
+            last[a["id"]] = {}
+    return jsonify({"ok": True, "actions": acts, "last": last})
+
+
+@app.post("/api/action/run")
+@login_required
+def _api_action_run():
+    body = _req_json()
+    p = (body.get("project") or "").strip()
+    aid = (body.get("id") or "").strip()
+    if not p or not _owns_project(p):
+        return jsonify({"ok": False, "error": "нет доступа"}), 403
+    act = next((a for a in _proj_actions(p) if a["id"] == aid), None)
+    if not act:
+        return jsonify({"ok": False,
+                        "error": "действие не найдено"}), 404
+    if act["host"]:
+        key = Path("/host-keys/host_key")
+        if not key.is_file():
+            return jsonify({"ok": False,
+                            "error": "нет SSH-ключа к хосту"}), 400
+        cmd = ["ssh", "-i", str(key), "-o", "BatchMode=yes",
+               "-o", "StrictHostKeyChecking=no",
+               "-o", "UserKnownHostsFile=/dev/null",
+               "root@host.docker.internal", act["cmd"]]
+        cwd = None
+    else:
+        root = PROJECTS_ROOT / p
+        d = (root / act["dir"]).resolve() if act["dir"] else root
+        if not d.is_dir() or root.resolve() not in \
+                (d, *d.parents):
+            return jsonify({"ok": False, "error": "плохой dir"}), 400
+        cmd = ["bash", "-lc", act["cmd"]]
+        cwd = str(d)
+    try:
+        r = subprocess.run(cmd, cwd=cwd, timeout=act["timeout"],
+                           capture_output=True, text=True)
+        out = (r.stdout + r.stderr)[-4000:]
+        ok = r.returncode == 0
+    except subprocess.TimeoutExpired:
+        out, ok = f"timeout {act['timeout']}s", False
+    except Exception as e:
+        out, ok = str(e)[:500], False
+    pj_set(p, f"action_last:{aid}", json.dumps(
+        {"ts": time.time(), "ok": ok, "tail": out[-1000:]},
+        ensure_ascii=False))
+    log(f"action {p}/{aid} rc={'ok' if ok else 'fail'}")
+    return jsonify({"ok": ok, "output": out if act["output"] else ""})
 
 
 @app.post("/api/project/delete")
@@ -665,12 +795,14 @@ def _api_topic_stats_clear():
 def _api_task_prompt(stem: str):
     """Полный текст задачи: на карточке показано превью (2000 символов),
     полный догружается по кнопке «показать весь текст»."""
-    rows = db_query("SELECT project, prompt FROM tasks WHERE stem=%s",
+    rows = db_query("SELECT project, prompt, user FROM tasks WHERE stem=%s",
                     (stem,))
     if not rows:
         abort(404)
     r = rows[0]
     if r["project"] and not _owns_project(r["project"]):
+        abort(403)
+    if not _vis_owns(r.get("user")):
         abort(403)
     return jsonify({"ok": True, "prompt": r["prompt"] or ""})
 
@@ -687,9 +819,10 @@ def _api_task_attach(stem: str, i: int = 0):
     from flask import send_file
     if not re.match(r"^[A-Za-z0-9_-]+$", stem):
         abort(404)
-    rows = db_query("SELECT project FROM tasks WHERE stem=%s", (stem,))
+    rows = db_query("SELECT project, user FROM tasks WHERE stem=%s", (stem,))
     if not rows or (rows[0]["project"]
-                    and not _owns_project(rows[0]["project"])):
+                    and not _owns_project(rows[0]["project"])) \
+            or not _vis_owns(rows[0].get("user")):
         abort(404)
     try:
         o = json.loads(kv_get(f"opts:{stem}") or "{}")
@@ -780,6 +913,24 @@ def _stash_count(root: Path, branch: str) -> int:
                if f"auto:{branch}" in ln)
 
 
+def _proj_busy(proj: str) -> bool:
+    """У проекта есть задача в очереди или в работе — гит-операции,
+    меняющие дерево/HEAD (switch/new/merge/commit), в это время
+    опасны: бегущий агент может писать файлы и коммитить на ту
+    ветку, на которой стартовал."""
+    with _run_lock:
+        if proj in RUNNING_PROJS:
+            return True
+    return bool(db_query(
+        "SELECT 1 FROM tasks WHERE project=%s AND status='queued'"
+        " LIMIT 1", (proj,)))
+
+
+_BRANCH_BUSY_ERR = ("по проекту идёт или ждёт очереди задача — "
+                    "операции с ветками заблокированы до её "
+                    "завершения")
+
+
 @app.post("/api/repo/commit")
 @login_required
 def _api_repo_commit():
@@ -789,6 +940,8 @@ def _api_repo_commit():
     root = _proj_root(proj)
     if not (root / ".git").exists():
         return jsonify({"ok": False, "error": "нет репо"}), 400
+    if _proj_busy(proj):
+        return jsonify({"ok": False, "error": _BRANCH_BUSY_ERR}), 409
     out = []
     u = _current_user()
     gname = uset("git.name", u, "GIT_USER_NAME", "") or "webdev"
@@ -852,7 +1005,8 @@ def _api_branches():
             "stash": _stash_count(root, name),
             "dirty": len(dirty.splitlines()) if name == cur else 0})
     res.update({"branches": branches, "current": cur,
-                "main": _main_branch(root, proj)})
+                "main": _main_branch(root, proj),
+                "busy": _proj_busy(proj)})
     return jsonify(res)
 
 
@@ -869,6 +1023,8 @@ def _api_branch_switch():
         return jsonify({"ok": False, "error": "bad branch"}), 400
     if not (root / ".git").exists():
         return jsonify({"ok": False, "error": "нет репо"}), 400
+    if _proj_busy(proj):
+        return jsonify({"ok": False, "error": _BRANCH_BUSY_ERR}), 409
     _, cur = _git(root, "branch", "--show-current")
     cur = cur.strip()
     _, dirty = _git(root, "status", "--porcelain")
@@ -908,6 +1064,8 @@ def _api_branch_new():
     root = _proj_root(proj)
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,80}", br):
         return jsonify({"ok": False, "error": "bad name"}), 400
+    if _proj_busy(proj):
+        return jsonify({"ok": False, "error": _BRANCH_BUSY_ERR}), 409
     rc, o = _git(root, "checkout", "-b", br)
     if rc != 0:
         return jsonify({"ok": False, "error": o[:300]})
@@ -925,6 +1083,8 @@ def _api_branch_push():
     root = _proj_root(proj)
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,80}", br):
         return jsonify({"ok": False, "error": "bad branch"}), 400
+    if _proj_busy(proj):
+        return jsonify({"ok": False, "error": _BRANCH_BUSY_ERR}), 409
     rc, o = _git(root, "push", "-u", "origin", br)
     if rc != 0:
         return jsonify({"ok": False, "error": o[:400]})
@@ -939,6 +1099,8 @@ def _api_branch_merge():
     body = _req_json()
     proj = (body.get("project") or "").strip()
     root = _proj_root(proj)
+    if _proj_busy(proj):
+        return jsonify({"ok": False, "error": _BRANCH_BUSY_ERR}), 409
     main = _main_branch(root, proj)
     _, cur = _git(root, "branch", "--show-current")
     cur = cur.strip()

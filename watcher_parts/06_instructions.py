@@ -241,12 +241,15 @@ def _api_instr_set():
 # --- темы проекта: именованные ветки работы со своей devin-сессией ----
 
 def _topic_rows(project: str) -> list:
+    # не-админ видит только свои колонки — чужие темы проекта скрыты
+    vc, vp = _vis_cond()
     return db_query("SELECT id, name, session_id, own_session,"
                     " session_topic_id, sort, user, created, updated,"
                     " color, model, reply_mode, auto_commit, fast, chat,"
                     " agent, show_out, hide_tags"
                     " FROM topics WHERE project=%s"
-                    " ORDER BY sort, id", (project,))
+                    + (f" AND {vc}" if vc else "")
+                    + " ORDER BY sort, id", [project] + vp)
 
 
 def _topic_settings_from(b: dict) -> dict:
@@ -387,7 +390,7 @@ def _api_topics_get():
                     # их чипами рисует шапка колонки
                     "main": dict(_topic_defaults(p, None),
                                  name=_main_col_name(p),
-                                 has_session=bool(kv_get(f"tsess:{p}")),
+                                 has_session=bool(kv_get(_tsess_key(p, _current_user()))),
                                  sort=(_main_col_json(p).get("sort")
                                        or 0),
                                  tpls=tpls.get(None) or [],
@@ -463,8 +466,10 @@ def _api_topic_session():
     if tid == -1:
         return jsonify({"ok": False, "error": "нет такой темы"}), 404
     row = db_query("SELECT name, session_id, own_session,"
-                   " session_topic_id FROM topics"
+                   " session_topic_id, user FROM topics"
                    " WHERE id=%s AND project=%s", (tid, p)) if tid else []
+    if row and not _vis_owns(row[0].get("user")):
+        abort(403)
     if tid and not row:
         return jsonify({"ok": False, "error": "нет такой темы"}), 404
     kind, sid, attach_name = "own", None, None
@@ -484,9 +489,9 @@ def _api_topic_session():
             sid = t2[0]["session_id"] if t2 else None
         else:
             kind = "shared"
-            sid = kv_get(f"tsess:{p}")
+            sid = kv_get(_tsess_key(p, _current_user()))
     else:
-        sid = kv_get(f"tsess:{p}")
+        sid = kv_get(_tsess_key(p, _current_user()))
     info = {"sid": sid, "kind": kind, "attach_name": attach_name,
             "topic": tname}
     title, ago, alive = None, None, None
@@ -683,9 +688,12 @@ def _api_topics_set():
         pj_set(p, "tmain", json.dumps(tmj, ensure_ascii=False))
         return jsonify({"ok": True})
     tid = int(b.get("id") or 0)
-    if not db_query("SELECT 1 FROM topics WHERE id=%s AND project=%s",
-                    (tid, p)):
+    trow0 = db_query("SELECT user FROM topics WHERE id=%s AND project=%s",
+                     (tid, p))
+    if not trow0:
         return jsonify({"ok": False, "error": "нет такой темы"}), 404
+    if not _vis_owns(trow0[0].get("user")):
+        abort(403)
     if act == "rename":
         name = (b.get("name") or "").strip()[:190]
         if not name:
@@ -1102,12 +1110,18 @@ def _api_stt():
     audio = request.get_data()
     if not audio or len(audio) > 16_000_000:
         return jsonify({"ok": False, "error": "bad audio"}), 400
+    p = (request.args.get("project") or "").strip()
     try:
         text = web_transcribe(audio)
     except Exception as e:
         log(f"web stt failed: {e}")
         return jsonify({"ok": False, "error": str(e)[:300]}), 502
     log(f"web stt <- {len(audio)} bytes: {text!r}")
+    # «входящее» распознавание: если юзер ушёл со страницы/сменил
+    # проект до ответа, текст не пропадёт — композер подхватит
+    # stt_result при следующем открытии проекта и сольёт в черновик
+    if p and _owns_project(p):
+        us_set(_current_user(), f"stt_result:{p}", text[:20000])
     return jsonify({"ok": True, "text": text})
 
 
@@ -1204,6 +1218,8 @@ def _api_task_cancel():
     row = task_row(stem)
     if not row:
         return jsonify({"ok": False, "error": "нет такой задачи"}), 404
+    if not _vis_owns(row.get("user")):
+        abort(403)
     if row["status"] != "queued":
         return jsonify({"ok": False,
                         "error": "задача уже не в очереди"}), 409
@@ -1245,6 +1261,8 @@ def _api_task_read():
     row = task_row(stem)
     if not row:
         return jsonify({"ok": False, "error": "нет такой задачи"}), 404
+    if not _vis_owns(row.get("user")):
+        abort(403)
     if row["project"] and not _owns_project(row["project"]):
         abort(403)
     db_exec("UPDATE tasks SET unread=0 WHERE stem=%s", (stem,))
@@ -1263,6 +1281,8 @@ def _api_task_append():
     row = task_row(stem)
     if not row:
         return jsonify({"ok": False, "error": "нет такой задачи"}), 404
+    if not _vis_owns(row.get("user")):
+        abort(403)
     if row["project"] and not _owns_project(row["project"]):
         abort(403)
     if row["status"] != "note":
@@ -1308,6 +1328,8 @@ def _api_task_run():
     row = task_row(stem)
     if not row:
         return jsonify({"ok": False, "error": "нет такой задачи"}), 404
+    if not _vis_owns(row.get("user")):
+        abort(403)
     if row["project"] and not _owns_project(row["project"]):
         abort(403)
     if row["status"] != "note":
@@ -1338,6 +1360,8 @@ def _api_task_continue():
     row = task_row(stem)
     if not row:
         return jsonify({"ok": False, "error": "нет такой задачи"}), 404
+    if not _vis_owns(row.get("user")):
+        abort(403)
     if row["project"] and not _owns_project(row["project"]):
         abort(403)
     if row["status"] != "done":
@@ -1400,6 +1424,8 @@ def _api_task_towork():
     row = task_row(stem)
     if not row:
         return jsonify({"ok": False, "error": "нет такой задачи"}), 404
+    if not _vis_owns(row.get("user")):
+        abort(403)
     if row["project"] and not _owns_project(row["project"]):
         abort(403)
     if row["status"] != "done":
@@ -1435,6 +1461,8 @@ def _api_task_move():
     row = task_row(stem)
     if not row:
         return jsonify({"ok": False, "error": "нет такой задачи"}), 404
+    if not _vis_owns(row.get("user")):
+        abort(403)
     if row["project"] and not _owns_project(row["project"]):
         abort(403)
     tkey = str(b.get("topic") if b.get("topic") is not None else "main")
@@ -1682,6 +1710,8 @@ def _api_task_edit():
     row = task_row(stem)
     if not row:
         return jsonify({"ok": False, "error": "нет такой задачи"}), 404
+    if not _vis_owns(row.get("user")):
+        abort(403)
     if row["project"] and not _owns_project(row["project"]):
         abort(403)
     if row["status"] != "note":
@@ -1706,6 +1736,8 @@ def _api_task_format():
     row = task_row(stem)
     if not row:
         return jsonify({"ok": False, "error": "нет такой задачи"}), 404
+    if not _vis_owns(row.get("user")):
+        abort(403)
     if row["project"] and not _owns_project(row["project"]):
         abort(403)
     if row["status"] != "note":
@@ -1766,6 +1798,8 @@ def _api_task_apply():
     row = task_row(stem)
     if not row:
         return jsonify({"ok": False, "error": "нет такой задачи"}), 404
+    if not _vis_owns(row.get("user")):
+        abort(403)
     if row["project"] and not _owns_project(row["project"]):
         abort(403)
     if row["status"] != "note":
@@ -1796,6 +1830,8 @@ def _api_task_delete():
     row = task_row(stem)
     if not row:
         return jsonify({"ok": False, "error": "нет такой задачи"}), 404
+    if not _vis_owns(row.get("user")):
+        abort(403)
     st = row["status"]
     if st == "queued":
         if not stop:
@@ -1839,6 +1875,8 @@ def _api_task_merge():
     a, b = task_row(src), task_row(dst)
     if not a or not b:
         return jsonify({"ok": False, "error": "нет такой задачи"}), 404
+    if not _vis_owns(row.get("user")):
+        abort(403)
     for r in (a, b):
         if r["project"] and not _owns_project(r["project"]):
             abort(403)

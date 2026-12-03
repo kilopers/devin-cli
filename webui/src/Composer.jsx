@@ -12,12 +12,12 @@ import TextField from "@mui/material/TextField";
 import Tooltip from "@mui/material/Tooltip";
 import Chip from "@mui/material/Chip";
 import Menu from "@mui/material/Menu";
+import CircularProgress from "@mui/material/CircularProgress";
 import MenuItem from "@mui/material/MenuItem";
 import Typography from "@mui/material/Typography";
 import MicIcon from "@mui/icons-material/Mic";
 import StopIcon from "@mui/icons-material/Stop";
 import MenuIcon from "@mui/icons-material/Menu";
-import HourglassEmptyIcon from "@mui/icons-material/HourglassEmpty";
 import SendIcon from "@mui/icons-material/Send";
 import RefreshIcon from "@mui/icons-material/Refresh";
 import AttachFileIcon from "@mui/icons-material/AttachFile";
@@ -51,10 +51,42 @@ export default function Composer({ project, sttStatus, toast, onSent,
   const recRef = useRef(null);
   const [recording, setRecording] = useState(false);
   const [recognizing, setRecognizing] = useState(false);
-  const [lastAudio, setLastAudio] = useState(null);  // failed WAV → retry
+  const [lastAudio, setLastAudio] = useState(null);  // {wav,dur} failed → retry
+  const [recEst, setRecEst] = useState(null);   // {t0,dur} — оценка прогресса
+  const [, setEstTick] = useState(0);
   const [dictDraft, setDictDraft] = useState(null);  // длинный диктант → оверлей
   const textRef = useRef("");
   textRef.current = text;
+
+  // черновик поля per-юзер+проект: localStorage — мгновенно, ключ
+  // us:<u>.draft:<project> — дебаунсом 3с (синк между устройствами)
+  const projRef = useRef(project);
+  projRef.current = project;
+  const draftTimer = useRef(null);
+  const draftKey = p => "devin.draft." + p;
+  const saveDraft = v => {
+    const p = projRef.current;
+    if (!p || p === "workspace") return;
+    localStorage.setItem(draftKey(p), v);
+    clearTimeout(draftTimer.current);
+    draftTimer.current = setTimeout(() =>
+      post("/api/project/settings", { project: p, draft: v })
+        .catch(() => {}), 3000);
+  };
+  const updText = v => { setText(v); saveDraft(v); };
+  // уход со страницы/смена проекта (полная перезагрузка) — досылаем
+  // последнее состояние маяком, не дожидаясь таймера
+  useEffect(() => {
+    const flush = () => {
+      const p = projRef.current;
+      if (p && p !== "workspace" && navigator.sendBeacon)
+        navigator.sendBeacon("/api/project/settings", new Blob(
+          [JSON.stringify({ project: p, draft: textRef.current })],
+          { type: "application/json" }));
+    };
+    window.addEventListener("pagehide", flush);
+    return () => window.removeEventListener("pagehide", flush);
+  }, []);
 
   // диктовка из колонки канбана (🎙 у «＋ … сюда»): распознанный
   // текст приходит пропом inject {text,n} — короткий дописываем
@@ -65,7 +97,7 @@ export default function Composer({ project, sttStatus, toast, onSent,
                ? textRef.current.replace(/\s+$/, "") + " " : "")
               + inject.text;
     if (m.length > DICT_DRAFT_MIN) setDictDraft(m);
-    else setText(m);
+    else updText(m);
   }, [inject?.n]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   // чипы параметров следующей задачи: проектные дефолты + разовые
@@ -79,14 +111,37 @@ export default function Composer({ project, sttStatus, toast, onSent,
   const [tAnchor, setTAnchor] = useState(null);   // меню целевой темы
   useEffect(() => {
     if (!project || project === "workspace") return;
+    // черновик: локальный кэш — сразу, серверный догоняет ответом;
+    // если юзер успел печатать — его ввод свежее, сервер не затирает
+    const key = draftKey(project);
+    const cached = localStorage.getItem(key) || "";
+    setText(cached);
     get("/api/project/settings?project=" + encodeURIComponent(project))
-      .then(j => setEff({ model: j.eff_model || "",
-                          mode: j.eff_mode || "code",
-                          ac: j.auto_commit || "0" }))
+      .then(j => {
+        setEff({ model: j.eff_model || "",
+                 mode: j.eff_mode || "code",
+                 ac: j.auto_commit || "0" });
+        const srv = j.draft || "";
+        if (srv && srv !== cached && textRef.current === cached) {
+          setText(srv);
+          localStorage.setItem(key, srv);
+        } else if (!srv && cached) saveDraft(cached);
+        // «входящее» распознавание: STT ответил, пока юзер был на
+        // другом проекте/странице — сливаем текст в поле и чистим
+        // ключ; endsWith-дедуп на случай, когда он уже дописан
+        const inc = (j.stt_result || "").trim();
+        if (inc) {
+          const base = textRef.current.replace(/\s+$/, "");
+          if (!base.endsWith(inc))
+            updText((base ? base + " " : "") + inc);
+          post("/api/project/settings", { project, stt_result: "" })
+            .catch(() => {});
+        }
+      })
       .catch(() => {});
     get("/api/models").then(j => setModels(j.models || [])).catch(()=>{});
     setOv({});
-  }, [project]);
+  }, [project]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   // настройки целевой колонки: её дефолты идут после разовых
   // оверрайдов, но раньше проектных (eff.*)
@@ -297,7 +352,7 @@ export default function Composer({ project, sttStatus, toast, onSent,
         // отжимается сама, когда опрос привезёт новый статус
         const d = await post("/api/task/continue",
                              { stem: cont.stem, text: s });
-        if (d.ok) { setText(""); onSent?.(); }
+        if (d.ok) { updText(""); onSent?.(); }
         else toast("Ошибка: " + (d.error || "?"));
       } else if (note) {
         // «нажатая» карточка-заметка: ввод дописывается в её текст
@@ -305,7 +360,7 @@ export default function Composer({ project, sttStatus, toast, onSent,
         // отжимается
         const d = await post("/api/task/append",
                              { stem: note.stem, text: s });
-        if (d.ok) { setText(""); onNoteDone?.(); onSent?.(); }
+        if (d.ok) { updText(""); onNoteDone?.(); onSent?.(); }
         else toast("Ошибка: " + (d.error || "?"));
       } else {
         const d = await post("/api/tasks", {
@@ -315,7 +370,7 @@ export default function Composer({ project, sttStatus, toast, onSent,
           ...(ov.ac !== undefined ? { auto_commit: ov.ac } : {}),
           ...(ov.model ? { model: ov.model } : {}),
           ...(att ? { attach: att.id } : {}) });
-        if (d.ok) { setText(""); setOv({}); setAtt(null); onSent?.(); }
+        if (d.ok) { updText(""); setOv({}); setAtt(null); onSent?.(); }
         else toast("Ошибка: " + (d.error || "?"));
       }
     } catch (e) { toast("Сеть: " + e); }
@@ -335,22 +390,30 @@ export default function Composer({ project, sttStatus, toast, onSent,
     clearTimeout(r.timer); clearInterval(r.clock);
     r.proc.disconnect(); r.src.disconnect(); r.gain.disconnect();
     r.stream.getTracks().forEach(t => t.stop());
-    const wav = encodeWav(resample(r.chunks, r.ctx.sampleRate, STT_RATE),
-                          STT_RATE);
+    const pcm = resample(r.chunks, r.ctx.sampleRate, STT_RATE);
+    const wav = encodeWav(pcm, STT_RATE);
     r.ctx.close();
-    sendAudio(wav);
+    sendAudio(wav, pcm.length / STT_RATE);
   };
 
   // POST the WAV to STT. On any failure keep the blob in lastAudio —
   // providers (yandex etc.) often recover within seconds, the «ещё раз»
   // button resends it so the recording isn't lost.
-  const sendAudio = async wav => {
+  const sendAudio = async (wav, durSec = 0) => {
     setRecognizing(true);
     setRecInfo("распознаю…");
+    setRecEst({ t0: Date.now(), dur: durSec });
     try {
-      const d = await (await api("/api/stt", { method: "POST",
+      const d = await (await api("/api/stt?project=" +
+        encodeURIComponent(project || ""), { method: "POST",
         headers: { "Content-Type": "application/octet-stream" },
         body: wav })).json();
+      // сервер продублировал результат в us:<u>.stt_result:<p> на
+      // случай ухода со страницы — ответ до нас дошёл, ключ чистим,
+      // чтобы при следующем открытии проекта не слился повторно
+      if (project && project !== "workspace")
+        post("/api/project/settings", { project, stt_result: "" })
+          .catch(() => {});
       if (d.ok && d.text.trim()) {
         const merged = (textRef.current
                         ? textRef.current.replace(/\s+$/, "") + " "
@@ -358,18 +421,19 @@ export default function Composer({ project, sttStatus, toast, onSent,
         if (fast) sendText(merged);          // быстрый: сразу в работу
         else if (merged.length > DICT_DRAFT_MIN)
           setDictDraft(merged);              // длинное — оверлей-превью
-        else setText(merged);
+        else updText(merged);
         setLastAudio(null);
       } else {
         toast(d.ok ? "Ничего не распознано"
                    : "STT: " + (d.error || "?"));
-        setLastAudio(wav);
+        setLastAudio({ wav, dur: durSec });
       }
     } catch (e) {
       toast("STT сеть: " + e);
-      setLastAudio(wav);
+      setLastAudio({ wav, dur: durSec });
     }
     setRecognizing(false);
+    setRecEst(null);
     setRecInfo("");
   };
 
@@ -402,7 +466,45 @@ export default function Composer({ project, sttStatus, toast, onSent,
     if (r) stopRec(r); else startRec();
   };
 
-  const shownStat = recognizing && sttStatus ? sttStatus : recInfo;
+  // текст рядом с кнопками — только таймер записи; статус
+  // распознавания не выводим, кольцо на кнопке и так показывает ход
+  const shownStat = recording ? recInfo : "";
+  // круговой прогресс распознавания: сначала реальный процент из
+  // stt_status («распознано ~66%»), а для коротких клипов, чей
+  // SSE-стрим заканчивается раньше веб-поллинга, — оценка по
+  // длительности аудио (≈0.35× real-time + 1.5с оверхед, cap 95%)
+  useEffect(() => {
+    if (!recognizing || !recEst) return;
+    const t = setInterval(() => setEstTick(x => x + 1), 400);
+    return () => clearInterval(t);
+  }, [recognizing, recEst]);
+  const sttPct = recognizing && sttStatus
+    ? (m => (m ? Math.min(100, +m[1]) : null))(sttStatus.match(/~(\d{1,3})%/))
+    : null;
+  const estPct = recognizing && recEst
+    ? Math.min(95, (Date.now() - recEst.t0) /
+                    (recEst.dur * 350 + 1500) * 100)
+    : null;
+  const ringPct = sttPct ?? estPct;
+  // цвет как у кнопок рядом: на мобильном бар крашен accent'ом и
+  // иконки белые → кольцо белое; на десктопе — акцент/primary
+  const ringColor = mobile ? "#fff" : (accent || "primary.main");
+  const sttRing = recognizing && (
+    <Box sx={{ position: "relative", display: "inline-flex",
+               alignItems: "center", justifyContent: "center",
+               lineHeight: 0 }}>
+      <CircularProgress size={24} thickness={4.5}
+        variant={ringPct === null ? "indeterminate" : "determinate"}
+        value={ringPct ?? 0}
+        sx={{ color: ringColor }} />
+      {ringPct !== null && (
+        <Typography component="span" sx={{
+          position: "absolute", fontSize: 7, fontWeight: 600,
+          letterSpacing: -0.2, lineHeight: 1,
+          color: mobile ? "#fff" : "text.secondary" }}>
+          {Math.round(ringPct)}%
+        </Typography>)}
+    </Box>);
 
   // превью длинного надиктованного текста: карточка поверх бара
   // (absolute внутри fixed #composer-bar — в потоке не участвует,
@@ -437,7 +539,7 @@ export default function Composer({ project, sttStatus, toast, onSent,
       <Box sx={{ display: "flex", gap: 0.8,
                  justifyContent: "flex-end" }}>
         <Button size="small" variant="outlined"
-                onClick={() => { setText(dictDraft);
+                onClick={() => { updText(dictDraft);
                                  setDictDraft(null); }}
                 sx={{ textTransform: "none", fontSize: 12,
                       borderRadius: "9px" }}>
@@ -480,7 +582,7 @@ export default function Composer({ project, sttStatus, toast, onSent,
                             ? `Что спланировать по «${project || "…"}»`
                             : `Задача для «${project || "…"}»`}
           value={text}
-          onChange={e => setText(e.target.value)}
+          onChange={e => updText(e.target.value)}
           onPaste={onPasteFile}
           onKeyDown={e => {
             if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
@@ -508,7 +610,7 @@ export default function Composer({ project, sttStatus, toast, onSent,
         <BottomNavigationAction
           label={recording ? "Стоп" : "Запись"}
           icon={recording ? <StopIcon />
-            : recognizing ? <HourglassEmptyIcon /> : <MicIcon />}
+            : recognizing ? sttRing : <MicIcon />}
           onClick={micClick}
           sx={{ minWidth: 0,
                 color: recording ? "error.light" : "#fff",
@@ -518,7 +620,7 @@ export default function Composer({ project, sttStatus, toast, onSent,
         {lastAudio && !recognizing && (
           <BottomNavigationAction label="Ещё раз"
             icon={<RefreshIcon />}
-            onClick={() => sendAudio(lastAudio)}
+            onClick={() => sendAudio(lastAudio.wav, lastAudio.dur)}
             sx={{ minWidth: 0, color: "warning.light" }} />
         )}
         <BottomNavigationAction
@@ -570,7 +672,7 @@ export default function Composer({ project, sttStatus, toast, onSent,
              : `Задача для агента по проекту «${project || "…"}»`) +
                          " — Ctrl+Enter чтобы отправить"}
             value={text}
-            onChange={e => setText(e.target.value)}
+            onChange={e => updText(e.target.value)}
             onPaste={onPasteFile}
             onKeyDown={e => {
               if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
@@ -601,14 +703,14 @@ export default function Composer({ project, sttStatus, toast, onSent,
                                   { "50%": { opacity: 0.35 } } }
                             : {}}>
                 {recording ? <StopIcon />
-                  : recognizing ? <HourglassEmptyIcon /> : <MicIcon />}
+                  : recognizing ? sttRing : <MicIcon />}
               </IconButton>
             </Tooltip>
             {lastAudio && !recognizing && (
               <Tooltip title="отправить запись на распознавание ещё раз">
                 <Button size="small" variant="outlined" color="warning"
                         startIcon={<RefreshIcon sx={{ fontSize: 15 }} />}
-                        onClick={() => sendAudio(lastAudio)}
+                        onClick={() => sendAudio(lastAudio.wav, lastAudio.dur)}
                         sx={{ textTransform: "none", whiteSpace: "nowrap",
                               fontSize: 12, px: 1, minWidth: 0 }}>
                   ещё раз
