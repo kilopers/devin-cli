@@ -1315,7 +1315,7 @@ def run_task(task: dict) -> None:
                               " WHERE id=%s", (pin_tid,))
             resume_id = (tr[0]["session_id"] if tr else "") or ""
         elif continue_mode():
-            resume_id = kv_get(f"tsess:{tproj or ''}")
+            resume_id = kv_get(_tsess_key(tproj, task_user))
     resume_id = re.sub(r"[^A-Za-z0-9_-]+", "", resume_id or "")
     # модель: оверрайд → задача → дефолт движка; у не-devin движков
     # чужой id (наследованный от колонки) меняем на default_model
@@ -1466,7 +1466,7 @@ def run_task(task: dict) -> None:
                             (time.time(), pin_tid))
                 else:
                     db_exec("DELETE FROM kv WHERE k=%s",
-                            (f"tsess:{tproj or ''}",))
+                            (_tsess_key(tproj, task_user),))
                 env2 = dict(env)
                 env2["DEVIN_EXTRA_ARGS"] = re.sub(
                     r"\s*--resume\s+\S+", "",
@@ -1566,7 +1566,7 @@ def run_task(task: dict) -> None:
             db_exec("UPDATE topics SET session_id=%s, updated=%s"
                     " WHERE id=%s", (sid, time.time(), pin_tid))
         else:
-            kv_set(f"tsess:{tproj or ''}", sid)
+            kv_set(_tsess_key(tproj, task_user), sid)
     with _run_lock:
         RUNNING_PROJS.discard(tproj or "")
         RUNNING_STEMS.discard(stem)

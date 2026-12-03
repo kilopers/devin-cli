@@ -795,12 +795,14 @@ def _api_topic_stats_clear():
 def _api_task_prompt(stem: str):
     """Полный текст задачи: на карточке показано превью (2000 символов),
     полный догружается по кнопке «показать весь текст»."""
-    rows = db_query("SELECT project, prompt FROM tasks WHERE stem=%s",
+    rows = db_query("SELECT project, prompt, user FROM tasks WHERE stem=%s",
                     (stem,))
     if not rows:
         abort(404)
     r = rows[0]
     if r["project"] and not _owns_project(r["project"]):
+        abort(403)
+    if not _vis_owns(r.get("user")):
         abort(403)
     return jsonify({"ok": True, "prompt": r["prompt"] or ""})
 
@@ -817,9 +819,10 @@ def _api_task_attach(stem: str, i: int = 0):
     from flask import send_file
     if not re.match(r"^[A-Za-z0-9_-]+$", stem):
         abort(404)
-    rows = db_query("SELECT project FROM tasks WHERE stem=%s", (stem,))
+    rows = db_query("SELECT project, user FROM tasks WHERE stem=%s", (stem,))
     if not rows or (rows[0]["project"]
-                    and not _owns_project(rows[0]["project"])):
+                    and not _owns_project(rows[0]["project"])) \
+            or not _vis_owns(rows[0].get("user")):
         abort(404)
     try:
         o = json.loads(kv_get(f"opts:{stem}") or "{}")

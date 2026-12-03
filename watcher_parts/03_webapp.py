@@ -139,24 +139,34 @@ def api_tasks(project: str | None = None, limit: int = 5,
     task (immune to new arrivals)."""
     with _run_lock:
         running = set(RUNNING_STEMS)
-    sql, params = "SELECT * FROM tasks", []
+    conds, params = [], []
     if project:
-        sql += " WHERE project=%s"
+        conds.append("project=%s")
         params.append(project)
         # тема: «all» — вся доска (канбан-колонки на фронте); «main»
         # (или не задана) — задачи без темы; число — своя тема
         if topic == "all":
             pass
         elif not topic or topic == "main":
-            sql += " AND topic_id IS NULL"
+            conds.append("topic_id IS NULL")
         elif str(topic).isdigit():
-            sql += " AND topic_id=%s"
+            conds.append("topic_id=%s")
             params.append(int(topic))
+    # разграничение по владельцу: не-админ видит только свои задачи
+    vc, vp = _vis_cond()
+    if vc:
+        conds.append(vc)
+        params += vp
+    sql = "SELECT * FROM tasks" + \
+          (" WHERE " + " AND ".join(conds) if conds else "")
     # порядок внутри колонки — tasks.sort (dnd-перестановка);
     # изначально он = created, так что старые задачи не прыгают
     rows = db_query(sql + " ORDER BY sort, created", params)
+    tvis, tvp = _vis_cond()
     trows = (db_query("SELECT id, name, model, reply_mode, auto_commit"
-                      " FROM topics WHERE project=%s", (project,))
+                      " FROM topics WHERE project=%s"
+                      + (f" AND {tvis}" if tvis else ""),
+                      [project] + tvp)
              if project else [])
     tmap = {r["id"]: r["name"] for r in trows}
     # эффективные дефолты каждой колонки (тема → проект → глобальные):
@@ -438,3 +448,30 @@ def _owns_project(name: str) -> bool:
     u = _current_user()
     return _is_admin(u) or _project_owner(name) == u or \
         name in _granted_projects(u)
+
+
+def _vis_cond(col: str = "user", user: str | None = None) -> tuple:
+    """Условие видимости строки по владельцу (tasks/topics) для SQL:
+    админ — без фильтра, не-админ — только свои строки (col=<юзер>);
+    строки с пустым user считаются админскими/системными и не-админу
+    не показываются. Возвращает (условие без AND, [параметры])."""
+    u = user or _current_user()
+    if _is_admin(u):
+        return "", []
+    return f"{col}=%s", [u]
+
+
+def _vis_owns(row_user, user: str | None = None) -> bool:
+    """Владеет ли юзер строкой (задача/тема): админ — любой."""
+    u = user or _current_user()
+    return _is_admin(u) or (row_user or "") == u
+
+
+def _tsess_key(tproj: str | None, user: str = "") -> str:
+    """kv-ключ пина сессии «главной» колонки проекта. У не-админа —
+    свой персональный: в проекте с несколькими юзерами чужой диалог
+    не должен резюмиться (иначе контекст чужой сессии утекает в ответы
+    агента). У админа/пустого юзера — общий legacy-ключ."""
+    if user and not _is_admin(user):
+        return f"tsess:{user}:{tproj or ''}"
+    return f"tsess:{tproj or ''}"
