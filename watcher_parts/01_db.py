@@ -1505,6 +1505,16 @@ def run_task(task: dict) -> None:
         _sess_gate_release(sess_key)
 
     body = _clean_task_output(body)
+    # deepseek: .out — лог тул-цикла (🔧 bash…, └ exit=N… сырых
+    # ssh/curl-команд), чистый финальный ответ агента лежит в
+    # export-json — в карточку и тг уходит только он
+    if akey == "deepseek" and export_path.exists():
+        try:
+            _d = json.loads(export_path.read_text(errors="replace"))
+            if (_d.get("result") or "").strip():
+                body = _d["result"].strip()
+        except (ValueError, OSError):
+            pass
     finished_ts = time.time()
     tstats = ag["stats"](export_path,
                          task.get("started") or started_ts,
