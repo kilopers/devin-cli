@@ -14,9 +14,11 @@
 - ~4–5 ГБ свободного места (образ воркера ~2 ГБ + mysql + whisper).
 - Открытый порт для веб-панели (по умолчанию 80) или свой reverse-proxy.
 
-## Шаг 1. Распаковать
+## Шаг 1. Скачать и распаковать
 
 ```bash
+# актуальная версия бандла отдаётся самим воркером:
+wget https://ai.kilop.ru/devin-cli-deploy.zip
 unzip devin-cli-deploy.zip
 cd devin-cli-deploy
 ```

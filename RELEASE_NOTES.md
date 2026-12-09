@@ -1,3 +1,7 @@
+## 2.5.4
+
+- Публичная раздача deploy-бандла: `GET /devin-cli-deploy.zip` — zip собирается на лету из `deploy-bundle/` (секретов нет, авторизация не нужна). Источник: живой чекаут `/projects/devin-cli/deploy-bundle`, фолбэк — копия в образе (`/app/deploy-bundle`, теперь COPY в Dockerfile). Скачивание одной командой: `wget https://ai.kilop.ru/devin-cli-deploy.zip` — строка добавлена в README бандла.
+
 ## 2.5.3
 
 - Переносимый deploy-бандл воркера: каталог `deploy-bundle/` в репо (compose + `.env.example` + `mihomo.example.yaml` + пошаговый README по-русски) — чистая установка на любом сервере с Docker по схеме «распаковал → заполнил `.env` → `docker compose up -d`». README покрывает обязательные ключи, авторизацию Devin (`--profile auth`), доступ к ghcr.io, ssh-ключи для git, перенос состояния со старого сервера и траблшутинг. В `.env.example` дописаны `DEVIN_PERMISSION_MODE` и `TASK_TIMEOUT`.

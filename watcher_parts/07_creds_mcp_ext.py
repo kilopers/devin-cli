@@ -572,6 +572,35 @@ def _legacy_status_page() -> str:
 </body></html>"""
 
 
+@app.get("/devin-cli-deploy.zip")
+def _deploy_bundle_dl():
+    """Переносимый deploy-бандл воркера — zip собирается на лету из
+    deploy-bundle/ (секретов в нём нет по дизайну, поэтому ссылка
+    публичная). Источник: живой чекаут проекта в /projects, фолбэк —
+    копия в образе (/app/deploy-bundle, зашита при сборке)."""
+    import io
+    import zipfile
+    cands = []
+    if PROJECTS_ROOT:
+        cands.append(PROJECTS_ROOT / "devin-cli" / "deploy-bundle")
+    cands.append(Path("/app/deploy-bundle"))
+    src = next((c for c in cands if (c / "docker-compose.yml").is_file()),
+               None)
+    if src is None:
+        return Response("deploy-bundle не найден", status=404,
+                        mimetype="text/plain")
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for f in sorted(src.rglob("*")):
+            if f.is_file():
+                z.write(f, f"devin-cli-deploy/{f.relative_to(src)}")
+    buf.seek(0)
+    resp = Response(buf.getvalue(), mimetype="application/zip")
+    resp.headers["Content-Disposition"] =         "attachment; filename=devin-cli-deploy.zip"
+    resp.headers["Cache-Control"] = "no-cache"
+    return resp
+
+
 @app.get("/favicon.ico")
 def _favicon():
     # browsers still probe /favicon.ico directly — without this they'd get
