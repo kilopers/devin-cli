@@ -601,6 +601,29 @@ def _deploy_bundle_dl():
     return resp
 
 
+@app.get("/files/<rid>/<path:fname>")
+def _pub_file(rid: str, fname: str):
+    """Публичная раздача файлов, опубликованных агентами через
+    /api/internal/upload. Ссылка неугадываемая (rid = 96 бит
+    энтропии), листинга нет — модель «как файлы в тг-ботах».
+    Отдаётся inline: pdf/картинки/текст открываются в браузере,
+    остальное браузер сам скачает."""
+    import mimetypes
+    from flask import send_file
+    if not re.fullmatch(r"[A-Za-z0-9_-]{10,20}", rid or ""):
+        abort(404)
+    base = (TASKS_DIR / "files" / rid).resolve()
+    try:
+        target = (base / fname).resolve()
+    except OSError:
+        abort(404)
+    if not str(target).startswith(str(base) + "/") or not target.is_file():
+        abort(404)
+    mime = mimetypes.guess_type(fname)[0] or "application/octet-stream"
+    return send_file(target, mimetype=mime, as_attachment=False,
+                     download_name=fname)
+
+
 @app.get("/favicon.ico")
 def _favicon():
     # browsers still probe /favicon.ico directly — without this they'd get
