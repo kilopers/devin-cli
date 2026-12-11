@@ -1958,6 +1958,15 @@ def _api_project_add():
         return jsonify({"ok": True, "folder": folder, "adopted": True,
                         "output": f"папка {folder} уже была — "
                                   "проект подключён"})
+    if body.get("nogit"):
+        # «вообще без git» (v2.5.5): просто пустая папка — никакого
+        # git init. Агенты и так работают в local-режиме без .git
+        # (v2.4.36); панель по отсутствию .git прячет ветки/деплой
+        dest.mkdir()
+        _register_added_project(folder, title, body.get("ws"))
+        log(f"web added NOGIT project {folder} (owner {_current_user()})")
+        return jsonify({"ok": True, "folder": folder,
+                        "output": f"папка {folder} создана без git"})
     if local:
         # «локальный репозиторий» (v1.8.92): без клона — просто
         # папка + git init и пустой первый коммит, чтобы бар ветки

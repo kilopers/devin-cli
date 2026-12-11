@@ -61,9 +61,17 @@ def api_projects() -> dict:
     # при смене ws поднимаем последний открытый в нём проект юзера
     last = us_get(u, f"ws_proj:{wid}")
     cur = cur if cur in mine else         (last if last in mine else (mine[0] if mine else None))
+    nogit = {}
+    if PROJECTS_ROOT:
+        for p in visible:
+            try:
+                nogit[p] = not (PROJECTS_ROOT / p / ".git").exists()
+            except OSError:
+                pass
     return {"projects": mine,
             "wsmap": {p: _project_ws(u, p) for p in visible},
             "titles": {p: pj_get(p, "title") for p in visible},
+            "nogit": nogit,
             "current": cur,
             "multi": multi_mode()}
 

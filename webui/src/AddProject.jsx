@@ -54,6 +54,7 @@ export default function AddProject({ open, onClose, onAdded,
   const [url, setUrl] = useState("");
   const [token, setToken] = useState("");
   const [local, setLocal] = useState(false);   // «локальный репозиторий»
+  const [nogit, setNogit] = useState(false);  // «вообще без git»
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState(null);   // {ok, output|error}
 
@@ -85,7 +86,8 @@ export default function AddProject({ open, onClose, onAdded,
     setBusy(true); setResult(null);
     try {
       const d = await post("/api/project/add",
-                           { folder, url, token, ws, local, title });
+                           { folder, url, token, ws, local, title,
+                             nogit });
       setResult(d.ok ? { ok: true, output: d.output || "готово" }
                      : { ok: false, output: d.error || "?" });
       if (d.ok) onAdded?.(d.folder);
@@ -97,7 +99,7 @@ export default function AddProject({ open, onClose, onAdded,
 
   const close = () => {
     setResult(null); setFolder(""); setTitle(""); setUrl("");
-    setToken(""); setLocal(false);
+    setToken(""); setLocal(false); setNogit(false);
     folderDirty.current = false;
     onClose();
   };
@@ -117,12 +119,18 @@ export default function AddProject({ open, onClose, onAdded,
       </DialogTitle>
       <DialogContent sx={{ display: "flex", flexDirection: "column",
                            gap: 2, pt: "8px !important" }}>
+        {!nogit && (
         <FormControlLabel
           control={<Checkbox checked={local}
                    onChange={e => setLocal(e.target.checked)} />}
           label={"📁 Локальный репозиторий — без ссылки и токена, " +
-                 "просто пустой git в папке"} />
-        {!local && (
+                 "просто пустой git в папке"} />)}
+        <FormControlLabel
+          control={<Checkbox checked={nogit}
+                   onChange={e => setNogit(e.target.checked)} />}
+          label={"🚫 Вообще без git — просто папка для файлов, " +
+                 "ветки/деплой не показываются"} />
+        {!local && !nogit && (
         <TextField label="Ссылка на репозиторий" size="small" value={url}
                    onChange={e => urlChanged(e.target.value)}
                    placeholder="https://github.com/org/repo.git или git@gitlab.com:org/repo.git" />)}
@@ -161,7 +169,7 @@ export default function AddProject({ open, onClose, onAdded,
         )}
         {busy && (
           <Typography variant="caption" color="text.secondary">
-            {local ? "создаю…" : "клонирую…"}
+{local || nogit ? "создаю…" : "клонирую…"}
           </Typography>
         )}
         {result && (
