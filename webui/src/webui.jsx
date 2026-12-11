@@ -2678,6 +2678,7 @@ export default function App() {
   const [profileOpen, setProfileOpen] = useState(false);
   const [profMenu, setProfMenu] = useState(null);  // anchor профиля
   const [keysOpen, setKeysOpen] = useState(false); // «Ключи репозиториев»
+  const [nogit, setNogit] = useState({});   // проекты без .git
   const [usersOpen, setUsersOpen] = useState(false); // «Пользователи» (админ)
   const [wsOpen, setWsOpen] = useState(false);   // «Рабочее пространство»
   const [branchDlg, setBranchDlg] = useState(null); // «🌿 новая ветка»
@@ -2974,6 +2975,7 @@ export default function App() {
       if (d.projects.length) {
         setProjects(d.projects); setMultiMode(true);
         setProjTitles(d.titles || {});
+        setNogit(d.nogit || {});
         // смена пространства → если текущий проект пропал из списка,
         // выбираем первый доступный (status.current — серверный fallback)
         if (!d.projects.includes(projRef.current))
@@ -3682,9 +3684,6 @@ export default function App() {
         const projs = d.projects.length ? d.projects : ["workspace"];
         setProjects(projs); setMultiMode(!!d.projects.length);
         setProjTitles(d.titles || {});
-        // онбординг: проектов нет → сначала ключи, потом репозиторий
-        if (!d.projects.length && d.current === null)
-          setKeysOpen(true);
         // ?project=X в URL — открыть конкретный проект; неизвестный
         // или чужой → обычный выбор (current/первый), параметр чистим
         const qp = new URLSearchParams(location.search).get("project");
@@ -3856,6 +3855,7 @@ export default function App() {
         </Box>
       </Panel>
       <Divider />
+      {!nogit[project] && (<>
       <Changes project={project} toast={setToast}
                open={panels.changes} onToggle={() => togglePanel("changes")}
                bOpen={panels.builds} onToggleB={() => togglePanel("builds")} />
@@ -3864,6 +3864,7 @@ export default function App() {
                 onToggle={() => togglePanel("branches")}
                 toast={setToast} />
       <Divider />
+      </>)}
       <Panel title="Пространства" open={panels.ws}
              onToggle={() => togglePanel("ws")}
              icon={<WorkspacesIcon sx={{ fontSize: 16, ml: 0.5 }} />}
@@ -3892,8 +3893,9 @@ export default function App() {
       <Divider />
       <Webhooks project={project} open={panels.hooks}
                 onToggle={() => togglePanel("hooks")} />
+      {!nogit[project] && (
       <Deploy project={project} open={panels.deploy}
-              onToggle={() => togglePanel("deploy")} />
+              onToggle={() => togglePanel("deploy")} />)}
       <Divider />
       <ListItemButton dense onClick={() => { setDrawerOpen(false);
                                              setBrowseOpen(true); }}

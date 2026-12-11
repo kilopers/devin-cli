@@ -112,6 +112,7 @@ COPY watcher_parts/ /app/watcher_parts/
 COPY VERSION /app/VERSION
 COPY RELEASE_NOTES.md /app/RELEASE_NOTES.md
 COPY templates/ /app/templates/
+COPY deploy-bundle/ /app/deploy-bundle/
 COPY static/ /app/static/
 COPY --from=webui-build /repo/static/app/ /app/static/app/
 COPY bot.py /app/bot.py

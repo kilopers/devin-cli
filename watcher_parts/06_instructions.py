@@ -24,6 +24,62 @@ def _instr_rows(user: str, project: str | None = None) -> list:
                  mine=(r["user"] == user)) for r in rows]
 
 
+UPLOAD_MAX = 50 * 1024 * 1024   # 50 МБ на файл
+
+
+def _files_gc():
+    """Чистка старых раздач при каждой загрузке: каталоги старше
+    30 дней удаляются (самоподдерживающееся — отдельный cron не нужен)."""
+    root = TASKS_DIR / "files"
+    try:
+        cutoff = time.time() - 30 * 86400
+        for d in root.iterdir():
+            try:
+                if d.is_dir() and d.stat().st_mtime < cutoff:
+                    shutil.rmtree(d, ignore_errors=True)
+            except OSError:
+                pass
+    except OSError:
+        pass
+
+
+@app.post("/api/internal/upload")
+def _api_internal_upload():
+    """Публикация файла агентом: multipart (поле file) или raw body
+    с заголовком X-File-Name. Сохраняет в /tasks/files/<rid>/<имя>
+    и возвращает публичную ссылку с доменом воркера (_public_url —
+    env PUBLIC_URL → kv.public_url, без хардкода хоста)."""
+    if not _internal_auth():
+        abort(403)
+    import secrets as _sec
+    data, fname = b"", ""
+    if request.files:
+        f = next(iter(request.files.values()))
+        fname = f.filename or "file"
+        data = f.read()
+    else:
+        fname = (request.headers.get("X-File-Name")
+                 or request.args.get("name") or "file")
+        data = request.get_data()
+    fname = re.sub(r"[^\w.()\[\] -]+", "_",
+                   fname.replace("/", "_").replace("\\", "_")).strip()[:120]
+    if not fname:
+        fname = "file"
+    if not data:
+        return jsonify({"ok": False, "error": "пустой файл"}), 400
+    if len(data) > UPLOAD_MAX:
+        return jsonify({"ok": False, "error": "файл больше 50 МБ"}), 413
+    rid = _sec.token_urlsafe(12)
+    d = TASKS_DIR / "files" / rid
+    d.mkdir(parents=True, exist_ok=True)
+    (d / fname).write_bytes(data)
+    _files_gc()
+    rel = f"/files/{rid}/{urllib.parse.quote(fname)}"
+    log(f"upload: {fname} ({len(data)} б) → {rel}")
+    return jsonify({"ok": True, "url": _public_url() + rel,
+                    "path": rel, "size": len(data)})
+
+
 @app.post("/api/task/tag")
 def _api_task_tag():
     """«Тег задачи» — агент шлёт произвольную инфу (версия, прогресс,
@@ -1958,6 +2014,15 @@ def _api_project_add():
         return jsonify({"ok": True, "folder": folder, "adopted": True,
                         "output": f"папка {folder} уже была — "
                                   "проект подключён"})
+    if body.get("nogit"):
+        # «вообще без git» (v2.5.5): просто пустая папка — никакого
+        # git init. Агенты и так работают в local-режиме без .git
+        # (v2.4.36); панель по отсутствию .git прячет ветки/деплой
+        dest.mkdir()
+        _register_added_project(folder, title, body.get("ws"))
+        log(f"web added NOGIT project {folder} (owner {_current_user()})")
+        return jsonify({"ok": True, "folder": folder,
+                        "output": f"папка {folder} создана без git"})
     if local:
         # «локальный репозиторий» (v1.8.92): без клона — просто
         # папка + git init и пустой первый коммит, чтобы бар ветки
