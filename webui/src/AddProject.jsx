@@ -127,7 +127,8 @@ export default function AddProject({ open, onClose, onAdded,
                  "просто пустой git в папке"} />)}
         <FormControlLabel
           control={<Checkbox checked={nogit}
-                   onChange={e => setNogit(e.target.checked)} />}
+                   onChange={e => { setNogit(e.target.checked);
+                     if (e.target.checked) setLocal(false); }} />}
           label={"🚫 Вообще без git — просто папка для файлов, " +
                  "ветки/деплой не показываются"} />
         {!local && !nogit && (
@@ -154,13 +155,13 @@ export default function AddProject({ open, onClose, onAdded,
               <MenuItem key={w.id} value={w.id}>{w.name}</MenuItem>))}
           </TextField>
         )}
-        {!local && !sshNote && (
+        {!local && !nogit && !sshNote && (
           <TextField label="Токен (необязательно)" size="small" type="password"
                      value={token}
                      onChange={e => setToken(e.target.value)}
                      helperText={tokenHint} />
         )}
-        {!local && url.trim() && kind.kind !== "unknown" && (
+        {!local && !nogit && url.trim() && kind.kind !== "unknown" && (
           <Typography variant="caption" sx={{
             fontFamily: "ui-monospace, Menlo, monospace", fontSize: 11,
             color: "text.secondary", wordBreak: "break-all" }}>
@@ -185,8 +186,9 @@ export default function AddProject({ open, onClose, onAdded,
         )}
         {result?.ok && (
           <Alert severity="success" sx={{ py: 0 }}>
-            {local ? "Локальный репозиторий создан"
-                   : "Проект склонирован и добавлен"}
+            {nogit ? "Папка проекта создана"
+                  : local ? "Локальный репозиторий создан"
+                          : "Проект склонирован и добавлен"}
           </Alert>
         )}
       </DialogContent>
@@ -194,8 +196,8 @@ export default function AddProject({ open, onClose, onAdded,
         <Button onClick={close} disabled={busy}>Закрыть</Button>
         <Button variant="contained" onClick={submit}
                 disabled={busy || !folder.trim() ||
-                          (!local && !url.trim())}>
-          {local ? "Создать" : "Клонировать"}
+                          (!local && !nogit && !url.trim())}>
+          {local || nogit ? "Создать" : "Клонировать"}
         </Button>
       </DialogActions>
     </Dialog>
