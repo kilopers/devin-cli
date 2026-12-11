@@ -191,6 +191,12 @@ case "$PERMISSION_MODE" in
     dangerous|bypass) PERM_ARGS=(--dangerously-skip-permissions) ;;
     *)                PERM_ARGS=(--permission-mode "$PERMISSION_MODE") ;;
 esac
+# Задачи всегда идут внутри docker-контейнера (чейи-то файлы не заденем
+# мимо workdir, а сам контейнер эфемерен) — это и есть песочница. Без
+# IS_SANDBOX=1 claude CLI отказывается запускаться с
+# --dangerously-skip-permissions под root'ом ("cannot be used when running
+# as root"), а интерактивно подтвердить некому — сессия неинтерактивная.
+export IS_SANDBOX=1
 log "Running claude (model=$MODEL, permission=$PERMISSION_MODE)"
 # stream-json -> relay: в .out идёт читаемый лог, финальный result-JSON —
 # в DEVIN_EXPORT_FILE (его парсит сборщик статистики движка).
