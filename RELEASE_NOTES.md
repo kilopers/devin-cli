@@ -1,3 +1,7 @@
+## 2.5.10
+
+- Фикс кросс-движковых пинов сессий: claude падал с «--resume requires a valid session ID… not a UUID», когда тема/проект резюмили пин, оставленный devin (слаг вида zinc-gull/victorious-halloumi). Теперь пин пишется как `<agent>:<sid>` (topics.session_id + kv tsess); при чтении чужой движок пин игнорируется — свежая сессия вместо гарантированного падения. Legacy bare-пины различаются по форме (uuid=claude, 12hex=deepseek, слаг=devin) — миграция бесшовная. sessgc и UI-lookup транскриптов снимают префикс. Фолбэк-регекс «сессия не найдена» расширен под формулировки claude (requires a valid session/not a UUID/does not match any session) — битый пин теперь ретраится без --resume, а не вечно падает.
+
 ## 2.5.9
 
 - Фикс движка Claude: `export IS_SANDBOX=1` в claude-task.sh перед запуском — иначе claude CLI отказывался стартовать с `--dangerously-skip-permissions` под root («cannot be used when running as root») и задачи движка падали. Контейнер и есть песочница, подтверждать вызовы в неинтерактивной сессии некому.

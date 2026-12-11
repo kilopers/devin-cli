@@ -1234,6 +1234,25 @@ def _sess_env(key: str, workdir: Path | None = None) -> dict:
     return {"DEVIN_SESSIONS_DIR": str(_sess_store(key, workdir))}
 
 
+def _pin_split(val: str) -> tuple:
+    """Пин сессии → (agent, sid). Пишется как '<agent>:<sid>': id сессий
+    специфичны для движка — devin-слаг вида zinc-gull claude отвергает
+    («not a UUID»), а devin/deepseek не найдут чужой uuid в своём сторе.
+    Legacy bare-значения (до v2.5.10) различаем по форме:
+    uuid с дефисами — claude, 12 hex — deepseek, остальное — devin."""
+    v = (val or "").strip()
+    if not v:
+        return "", ""
+    m = re.match(r"^(devin|claude|deepseek):(.+)$", v)
+    if m:
+        return m.group(1), m.group(2)
+    if re.fullmatch(r"[0-9a-f]{8}-[0-9a-f-]{20,}", v, re.I):
+        return "claude", v
+    if re.fullmatch(r"[0-9a-f]{12}", v, re.I):
+        return "deepseek", v
+    return "devin", v
+
+
 def run_task(task: dict) -> None:
     stem, name = task["stem"], _task_name(task["stem"])
     log(f"processing {name}")
@@ -1328,7 +1347,15 @@ def run_task(task: dict) -> None:
             resume_id = (tr[0]["session_id"] if tr else "") or ""
         elif continue_mode():
             resume_id = kv_get(_tsess_key(tproj, task_user))
-    resume_id = re.sub(r"[^A-Za-z0-9_-]+", "", resume_id or "")
+    # пин чужого движка не резюмим (devin-слаг в claude --resume —
+    # гарантированная ошибка «not a UUID» и падение задачи): свежая
+    # сессия; пин перезапишется по завершении
+    pin_agent, pin_sid = _pin_split(resume_id)
+    if pin_sid and pin_agent and pin_agent != akey:
+        log(f"{name}: пин сессии от движка {pin_agent} — {akey} его "
+            "не резюмит, стартует свежую сессию")
+        pin_sid = ""
+    resume_id = re.sub(r"[^A-Za-z0-9_-]+", "", pin_sid or "")
     # модель: оверрайд → задача → дефолт движка; у не-devin движков
     # чужой id (наследованный от колонки) меняем на default_model
     model_sel = (opts.get("model") or task.get("model") or "")
@@ -1469,7 +1496,9 @@ def run_task(task: dict) -> None:
             # resume: повторяем без --resume и снимаем пин
             if resume_id and re.search(
                     r"(invalid|unknown|missing|no) session|"
-                    r"session (not )?found", body, re.I):
+                    r"session (not )?found|requires a valid session|"
+                    r"not a uuid|does not match any session",
+                    body, re.I):
                 log(f"{name}: сессия {resume_id} не найдена в сторе"
                     " — повторяю без --resume, пин снят")
                 if pin_tid:
@@ -1582,13 +1611,14 @@ def run_task(task: dict) -> None:
     except Exception as e:
         log(f"sched autoclean: {e}")
     # пин сессии темы: следующая задача темы резюмит её через --resume
-    sid = (tstats.get("session") or "")[:80]
+    sid = (tstats.get("session") or "")[:70]
     if sid and re.fullmatch(r"[A-Za-z0-9_-]+", sid):
+        pval = f"{akey}:{sid}"
         if pin_tid:
             db_exec("UPDATE topics SET session_id=%s, updated=%s"
-                    " WHERE id=%s", (sid, time.time(), pin_tid))
+                    " WHERE id=%s", (pval, time.time(), pin_tid))
         else:
-            kv_set(_tsess_key(tproj, task_user), sid)
+            kv_set(_tsess_key(tproj, task_user), pval)
     with _run_lock:
         RUNNING_PROJS.discard(tproj or "")
         RUNNING_STEMS.discard(stem)
