@@ -17,7 +17,7 @@ def _sess_gc_pins() -> set:
         "SELECT session_id FROM topics WHERE session_id IS NOT NULL")}
     pins |= {r["v"] for r in db_query(
         "SELECT v FROM kv WHERE k LIKE 'tsess:%'")}
-    return {p for p in pins if p}
+    return {_pin_split(p)[1] for p in pins if p}
 
 
 def _sess_gc_dirs() -> list:

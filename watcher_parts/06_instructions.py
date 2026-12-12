@@ -548,6 +548,7 @@ def _api_topic_session():
             sid = kv_get(_tsess_key(p, _current_user()))
     else:
         sid = kv_get(_tsess_key(p, _current_user()))
+    sid = _pin_split(sid)[1] or None
     info = {"sid": sid, "kind": kind, "attach_name": attach_name,
             "topic": tname}
     title, ago, alive = None, None, None
