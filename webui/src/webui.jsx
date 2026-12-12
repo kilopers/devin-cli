@@ -2637,6 +2637,14 @@ export default function App() {
   const topicsLoaded = useRef(false);
   const [feed, setFeed] = useState(new Map());
   const [booted, setBooted] = useState(false); // до первой загрузки — скелетон
+  // hero «создайте первый проект» при пустом списке проектов; скрытие
+  // запоминается — режим single-workspace без проектов легален
+  const [wsHeroHide, setWsHeroHide] = useState(
+    () => localStorage.getItem("devin.wshero.hide") === "1");
+  const hideWsHero = () => {
+    localStorage.setItem("devin.wshero.hide", "1");
+    setWsHeroHide(true);
+  };
   // «загрузить ещё» в колонках канбана: ключ (main|tid) → has_more /
   // идёт загрузка следующей страницы
   const [colMore, setColMore] = useState({});
@@ -4253,6 +4261,40 @@ export default function App() {
                 <Typography color="text.secondary" sx={{ fontSize: 15 }}>
                   Выберите проект — «+» слева вверху
                 </Typography>
+              </Box>
+          : (!multiMode && !wsHeroHide)
+            ? <Box sx={{ flex: 1, display: "flex", alignItems: "center",
+                         justifyContent: "center", p: 2 }}>
+                <Paper variant="outlined"
+                       sx={{ p: { xs: 3, md: 5 }, maxWidth: 480,
+                             textAlign: "center", borderRadius: 4 }}>
+                  <Typography sx={{ fontSize: 46, lineHeight: 1, mb: 1.5 }}>
+                    🚀
+                  </Typography>
+                  <Typography sx={{ fontSize: 19, fontWeight: 700, mb: 1 }}>
+                    Создайте свой первый проект
+                  </Typography>
+                  <Typography variant="body2" color="text.secondary"
+                              sx={{ mb: 3 }}>
+                    Проект — репозиторий или просто папка, над которой
+                    работают агенты: задачи из ленты и телеграма выполняются
+                    внутри него, история и ветки — отдельно по каждому.
+                  </Typography>
+                  <Button variant="contained" size="large"
+                          startIcon={<AddIcon />}
+                          onClick={() => setAddOpen(true)}
+                          sx={{ borderRadius: 2, px: 4, py: 1.2,
+                                fontSize: 15, textTransform: "none" }}>
+                    Создать первый проект
+                  </Button>
+                  <Box sx={{ mt: 1.5 }}>
+                    <Button size="small" onClick={hideWsHero}
+                            sx={{ color: "text.secondary",
+                                  textTransform: "none", fontSize: 12 }}>
+                      продолжить без проекта — единый workspace
+                    </Button>
+                  </Box>
+                </Paper>
               </Box>
           : <>
           <Box sx={{ flex: 1, minWidth: 0, minHeight: 0,
