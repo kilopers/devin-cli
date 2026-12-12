@@ -73,6 +73,10 @@ PROJECTS_ROOT = Path(os.environ["DEVIN_PROJECTS_DIR"]) \
 TG_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
 TG_WEBHOOK_URL = os.environ.get("TELEGRAM_WEBHOOK_URL", "")
 TG_WEBHOOK_SECRET = os.environ.get("TELEGRAM_WEBHOOK_SECRET", "")
+# Long-polling вместо вебхука (воркер в LAN без входящих соединений):
+# getUpdates-демоны на каждый бот-токен, вебхуки не регистрируются.
+TG_POLLING = os.environ.get("TELEGRAM_POLLING", "").strip().lower() \
+    in ("1", "true", "yes")
 # Деплой-хук: POST /<DEPLOY_PATH> с Bearer <DEPLOY_TOKEN> → проброс в HTTP
 # API watchtower внутри compose-сети (он наружу не торчит).
 DEPLOY_TOKEN = os.environ.get(

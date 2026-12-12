@@ -110,6 +110,87 @@ docker compose --profile auth run --rm auth
   `host-keys/` и положи туда приватный ключ хоста, если хочешь, чтобы
   агенты управляли самим сервером. В бандл ключ не входит — это секрет.
 
+## Воркер в LAN за reverse-proxy (без белого IP)
+
+Воркеру **не нужен белый IP**: весь тяжёлый трафик (Devin API, git,
+telegram API, STT) — исходящий. Входящие нужны только для веб-панели,
+вебхука телеграма и внешних API (`/api/ext/task`, `/deploy`) — и все они
+приходят через reverse-proxy. А если входящих нет совсем, телеграм
+переводится на long-polling и воркер полностью живёт на исходящих
+соединениях.
+
+### Настройка воркера
+
+```env
+PUBLIC_URL=https://devin.example.com     # публичный адрес (домен прокси)
+WEB_BEHIND_PROXY=1                       # доверять X-Forwarded-* прокси
+TELEGRAM_WEBHOOK_URL=https://devin.example.com   # если входящие есть
+# — или, если входящих нет вообще:
+TELEGRAM_POLLING=1                       # long-polling, вебхук не нужен
+```
+
+### Требования к reverse-proxy
+
+- **Домен или поддомен целиком, без подпути** — панель жёстко живёт на
+  `/api`, `/static`, `/files`; проксировать `worker.lan/` как
+  `example.com/devin/` НЕ получится.
+- Прокидывать заголовки `X-Forwarded-Proto`, `X-Forwarded-Host`,
+  `X-Forwarded-For` (в nginx — `proxy_set_header`, traefik/caddy делают
+  сами).
+- `client_max_body_size ≥ 50m` — вложения `/api/attach` и файлообменник
+  принимают до 50 МБ (дефолт nginx 1m режет аплоады с 413).
+- `proxy_read_timeout ≥ 150s` — `/api/stt` синхронный, whisper на длинных
+  голосовых работает до 2 минут (дефолт nginx 60s обрежет ответ).
+- Вебсокеты **не нужны** — панель работает на поллинге.
+- TLS: для вебхука телеграма нужен валидный сертификат (проще всего
+  Let's Encrypt на прокси). Для режима `TELEGRAM_POLLING=1` TLS
+  вообще не обязателен телеграму — нужен только для удобства людей.
+
+Пример server-блока nginx:
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name devin.example.com;
+    client_max_body_size 50m;
+    location / {
+        proxy_pass http://192.168.1.50:8080;   # воркер в LAN
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_read_timeout 150s;
+    }
+}
+```
+
+### Как выпустить LAN-воркер наружу без белого IP
+
+- **Reverse-proxy на соседней машине LAN** — если на роутере можно
+  пробросить 80/443 хотя бы на одну машину.
+- **Reverse-туннель наружу** до любого публичного VPS:
+  chisel (`chisel client`/`server`), frp, cloudflared
+  (cloudflare tunnel — бесплатно, TLS из коробки), или банальный
+  `ssh -R 443:localhost:8080 vps` с nginx на VPS.
+
+### Нюансы и edge cases
+
+- `WEB_BEHIND_PROXY` пустой = авто: доверие к `X-Forwarded-*` включается
+  при заданном `PUBLIC_URL`, secure-куки выключены — вход возможен и
+  через прокси, и напрямую по `http://<lan-ip>:<port>`.
+- `WEB_BEHIND_PROXY=1` + `PUBLIC_URL` на https = secure-куки: сессия
+  живёт только в https — вход напрямую по http перестанет работать,
+  заходи только через прокси.
+- С включённым proxy-режимом **не открывай порт воркера наружу напрямую**:
+  любой клиент сможет подделать `X-Forwarded-For`/host. Прямой доступ —
+  только внутри доверенной LAN.
+- `TELEGRAM_POLLING=1` при старте сам снимает вебхук у бота (однократно,
+  конфликт 409 логируется) — переключение webhook → polling просто
+  перезапуском. Обратно: убери переменную и перезапусти.
+- Проверка, что вебхук доходит: `curl -X POST https://<домен>/badpath`
+  должен ответить 403 (секрет не сошёлся — значит путь дошёл до воркера);
+  502/504 — проблема прокси, а не воркера.
+
 ## Перенос существующего воркера (вместо чистой установки)
 
 Если нужно переехать со старого сервера **со всем состоянием**
