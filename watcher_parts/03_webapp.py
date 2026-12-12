@@ -380,6 +380,24 @@ def _api_errors(e):
 app.config.update(SESSION_COOKIE_HTTPONLY=True,
                   SESSION_COOKIE_SAMESITE="Lax")
 
+# Reverse-proxy режим (воркер в LAN за nginx/traefik без белого IP):
+# Flask доверяет X-Forwarded-Proto/Host/For — правильные scheme/host в
+# url building и client-ip в логах. WEB_BEHIND_PROXY=1 — явно вкл,
+# 0 — явно выкл, пусто — авто (вкл при заданном env PUBLIC_URL).
+# ВНИМАНИЕ: включённый режим при прямом доступе мимо прокси позволяет
+# клиенту подделать client-ip/host заголовками — прямой порт в этом
+# случае должен быть закрыт или использоваться только в доверенной LAN.
+_wbp = os.environ.get("WEB_BEHIND_PROXY", "").strip().lower()
+if _wbp in ("1", "true", "yes") or         (not _wbp and bool(os.environ.get("PUBLIC_URL"))):
+    from werkzeug.middleware.proxy_fix import ProxyFix
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
+# Secure-куки — только по явному opt-in (WEB_BEHIND_PROXY=1) и когда
+# публичный адрес https: в авто-режиме вход напрямую по http://<lan-ip>
+# продолжает работать параллельно с входом через прокси.
+if _wbp in ("1", "true", "yes") and \
+        os.environ.get("PUBLIC_URL", "").startswith("https://"):
+    app.config["SESSION_COOKIE_SECURE"] = True
+
 _admin_pw_hash: str | None = None  # cached; seeded into kv from env once
 
 

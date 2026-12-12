@@ -14,6 +14,7 @@ def _chat_token(chat_id) -> str:
 
 def tg_api(method: str, **params) -> dict:
     token = params.pop("_token", None) or _chat_token(params.get("chat_id"))
+    quiet = params.pop("_quiet", False)
     params = {k: v for k, v in params.items() if v is not None}
     if method == "sendMessage" and "message_thread_id" not in params:
         t = getattr(_tg_tls, "thread", None)
@@ -21,7 +22,8 @@ def tg_api(method: str, **params) -> dict:
             params["message_thread_id"] = t
     shown = {k: ("***" if k == "secret_token" else str(v)[:120])
              for k, v in params.items()}
-    log(f"tg -> {method} {shown}")
+    if not quiet:
+        log(f"tg -> {method} {shown}")
     data = json.dumps(params).encode()
     req = urllib.request.Request(
         f"https://api.telegram.org/bot{token}/{method}",
@@ -32,7 +34,8 @@ def tg_api(method: str, **params) -> dict:
             res = json.load(r)
     except urllib.error.HTTPError as e:
         raise RuntimeError(f"{method} HTTP {e.code}: {e.read().decode()[:300]}")
-    log(f"tg <- {method}: {json.dumps(res)[:200]}")
+    if not quiet:
+        log(f"tg <- {method}: {json.dumps(res)[:200]}")
     if not res.get("ok"):
         raise RuntimeError(f"{method} api error: {res}")
     return res
@@ -1783,6 +1786,12 @@ def _user_bots() -> dict:
 
 def register_bot_webhook(uid: str, token: str) -> bool:
     """setWebhook + setMyCommands для бота юзера на /bot/<uid>."""
+    if TG_POLLING:
+        try:
+            tg_api("setMyCommands", commands=_BOT_COMMANDS, _token=token)
+        except Exception as e:
+            log(f"setMyCommands for {uid}: {e}")
+        return ensure_polling(uid, token)
     if not TG_WEBHOOK_URL:
         log("no TELEGRAM_WEBHOOK_URL — user bot webhooks skipped")
         return False
@@ -1797,7 +1806,95 @@ def register_bot_webhook(uid: str, token: str) -> bool:
         return False
 
 
+# --- long-polling (TELEGRAM_POLLING=1) --------------------------------------
+# Воркер в LAN без входящих соединений: вебхуки не нужны, апдейты забираем
+# сами через getUpdates. Поток на каждый бот-токен (основной + юзерские).
+
+_POLL_THREADS: dict = {}  # token -> thread
+
+
+def ensure_polling(uid: str | None, token: str) -> bool:
+    """getUpdates-поток для бота, идемпотентно (по токену)."""
+    if not token:
+        return False
+    th = _POLL_THREADS.get(token)
+    if th and th.is_alive():
+        return True
+    th = threading.Thread(target=_poll_loop, args=(token, uid), daemon=True,
+                          name=f"tg-poll-{uid or 'main'}")
+    th.start()
+    _POLL_THREADS[token] = th
+    return True
+
+
+def start_polling() -> None:
+    """Старт polling-режима из main(): основной бот + все юзерские."""
+    if not TG_POLLING:
+        return
+    if not TG_TOKEN:
+        log("TELEGRAM_POLLING=1, но TELEGRAM_BOT_TOKEN пуст — "
+            "polling не стартует")
+        return
+    ensure_polling(None, TG_TOKEN)
+    for uid, tok in _user_bots().items():
+        ensure_polling(uid, tok)
+    log(f"telegram long-polling active ({len(_POLL_THREADS)} bot(s)); "
+        "входящие соединения не нужны")
+
+
+def _poll_alive(token: str, uid: str | None) -> bool:
+    """Поток жив, пока его токен актуален: у юзер-бота настройку могли
+    сменить/удалить — тогда поток сам завершается (в течение таймаута
+    long-poll). У основного бота токен из env не меняется на лету."""
+    if uid is None:
+        return token == TG_TOKEN
+    try:
+        return us_get(uid, "telegram.bot_token") == token
+    except Exception:
+        return True   # база моргнула — не умираем из-за этого
+
+
+def _poll_loop(token: str, uid: str | None) -> None:
+    who = f"bot of {uid}" if uid else "main bot"
+    log(f"telegram polling started ({who})")
+    offset = 0
+    backoff = 1
+    dropped = False
+    allowed = ["message", "edited_message", "channel_post",
+               "edited_channel_post", "callback_query"]
+    while _poll_alive(token, uid):
+        try:
+            res = tg_api("getUpdates", timeout=25, offset=offset,
+                         allowed_updates=allowed, _token=token, _quiet=True)
+        except Exception as e:
+            es = str(e)
+            if "409" in es and not dropped:
+                # активный вебхук блокирует getUpdates — снимаем однократно;
+                # pending-апдейты не теряются, они придут в getUpdates
+                try:
+                    tg_api("deleteWebhook", drop_pending_updates=False,
+                           _token=token, _quiet=True)
+                    dropped = True
+                    log(f"polling: webhook снят ({who}) после конфликта 409")
+                    continue
+                except Exception as e2:
+                    log(f"polling deleteWebhook ({who}): {e2}")
+            log(f"polling error ({who}): {e}")
+            time.sleep(backoff)
+            backoff = min(backoff * 2, 30)
+            continue
+        backoff = 1
+        for upd in res.get("result") or []:
+            offset = max(offset, (upd.get("update_id") or 0) + 1)
+            threading.Thread(target=_handle_ctx, args=(upd, uid, token),
+                             daemon=True).start()
+    log(f"telegram polling stopped ({who}) — токен сменился/снят")
+
+
 def register_webhook() -> None:
+    if TG_POLLING:
+        log("TELEGRAM_POLLING=1 — webhook registration skipped")
+        return
     if not (TG_TOKEN and TG_WEBHOOK_URL):
         return
     try:

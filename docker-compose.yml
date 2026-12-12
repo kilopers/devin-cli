@@ -45,6 +45,14 @@ services:
       # Webhook mode: voice/text -> task in inbox, result -> back to the chat
       TELEGRAM_WEBHOOK_URL: ${TELEGRAM_WEBHOOK_URL:-}
       TELEGRAM_WEBHOOK_SECRET: ${TELEGRAM_WEBHOOK_SECRET:-}
+      # Long-polling вместо вебхука: 1 = telegram работает без входящих
+      # соединений (воркер в LAN за NAT, вебхук не нужен)
+      TELEGRAM_POLLING: ${TELEGRAM_POLLING:-}
+      # Reverse-proxy режим: PUBLIC_URL — публичный адрес воркера (ссылки
+      # файлообменника и инструкции); WEB_BEHIND_PROXY=1 — доверять
+      # X-Forwarded-* от прокси (secure-куки при https-PUBLIC_URL)
+      PUBLIC_URL: ${PUBLIC_URL:-}
+      WEB_BEHIND_PROXY: ${WEB_BEHIND_PROXY:-}
       # Deploy hook: POST <app>/deploy с Bearer-токеном → watchtower /v1/update
       WATCHTOWER_HTTP_API_TOKEN: ${WATCHTOWER_HTTP_API_TOKEN:-}
       WATCHTOWER_API_URL: ${WATCHTOWER_API_URL:-http://watchtower:8080}

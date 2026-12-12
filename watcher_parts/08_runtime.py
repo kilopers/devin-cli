@@ -103,7 +103,8 @@ def main() -> int:
     ensure_repo()
     start_mihomo()
     start_bot()
-    register_webhook()
+    register_webhook()   # внутри пропускается при TELEGRAM_POLLING=1
+    start_polling()      # а здесь наоборот — работает только при =1
     register_commands()
     start_web()
     # каталог моделей для веб-селекта — в фоне: mihomo может ещё мерить ноды
