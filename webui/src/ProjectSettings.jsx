@@ -10,7 +10,7 @@ import {
 import { apiJson as get, post } from "./api.js";
 
 export default function ProjectSettings({ project, onClose, toast,
-                                          onDeleted, onPreview }) {
+                                          onDeleted, onPreview, nogit }) {
   const [model, setModel] = useState("");
   const [agent, setAgent] = useState("");   // движок проекта: devin/claude
   const [agents, setAgents] = useState([]); // настроенные из /api/agents
@@ -112,10 +112,11 @@ export default function ProjectSettings({ project, onClose, toast,
             <MenuItem value="ask">💬 вопрос</MenuItem>
             <MenuItem value="plan">📋 план</MenuItem>
           </TextField>
+          {!nogit &&
           <FormControlLabel
             control={<Checkbox checked={autoCommit}
                      onChange={e => setAutoCommit(e.target.checked)} />}
-            label="Автокоммит + push после задачи" />
+            label="Автокоммит + push после задачи" />}
           <TextField select label="Быстрый режим" size="small" fullWidth
                      value={fast}
                      onChange={e => setFast(e.target.value)}
