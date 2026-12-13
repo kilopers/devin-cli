@@ -17,6 +17,7 @@ export default function ProjectSettings({ project, onClose, toast,
   const [askDel, setAskDel] = useState(false);
   const [mode, setMode] = useState("");
   const [autoCommit, setAutoCommit] = useState(false);
+  const [nogitFlag, setNogitFlag] = useState(false);  // липкий «без git»
   const [fast, setFast] = useState("");
   const [mainBranch, setMainBranch] = useState("");
   const [branches, setBranches] = useState([]);
@@ -34,6 +35,7 @@ export default function ProjectSettings({ project, onClose, toast,
       .then(j => { setModel(j.model || ""); setMode(j.reply_mode || "");
                    setAgent(j.agent || "");
                    setAutoCommit(j.auto_commit === "1");
+                   setNogitFlag(j.nogit === "1");
                    setFast(j.fast || "");
                    setMainBranch(j.main_branch || "");
                    setMcp(j.mcp || ""); setIcon(j.icon || "");
@@ -58,6 +60,7 @@ export default function ProjectSettings({ project, onClose, toast,
     const j = await post("/api/project/settings", {
       project, model, agent, reply_mode: mode,
       auto_commit: autoCommit ? "1" : "0", fast,
+      nogit: nogitFlag ? "1" : "",
       main_branch: mainBranch.trim(), mcp: mcp.trim(),
       icon: icon.trim(), color: color.trim(), url: url.trim(),
       title: title.trim() });
@@ -117,6 +120,13 @@ export default function ProjectSettings({ project, onClose, toast,
             control={<Checkbox checked={autoCommit}
                      onChange={e => setAutoCommit(e.target.checked)} />}
             label="Автокоммит + push после задачи" />}
+          <Tooltip title="закрепляет проект безгитовым: изменения, ветки, CI, вебхуки и автокоммит скрываются, git-запросы не выполняются — даже если внутри папки появится .git (скопированный репозиторий). Папка без .git считается безгитовой и без флага"
+                   placement="top">
+            <FormControlLabel
+              control={<Checkbox checked={nogitFlag}
+                       onChange={e => setNogitFlag(e.target.checked)} />}
+              label="🚫 Проект без git — не следить за изменениями" />
+          </Tooltip>
           <TextField select label="Быстрый режим" size="small" fullWidth
                      value={fast}
                      onChange={e => setFast(e.target.value)}

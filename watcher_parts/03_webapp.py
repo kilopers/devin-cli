@@ -65,7 +65,7 @@ def api_projects() -> dict:
     if PROJECTS_ROOT:
         for p in visible:
             try:
-                nogit[p] = not (PROJECTS_ROOT / p / ".git").exists()
+                nogit[p] = proj_nogit(p)
             except OSError:
                 pass
     return {"projects": mine,

@@ -155,6 +155,20 @@ def pj_set(name: str, key: str, val: str) -> None:
     kv_set(f"pj:{name}", json.dumps(d, ensure_ascii=False))
 
 
+def proj_nogit(proj: str, root=None) -> bool:
+    """Проект без git: липкий флаг pj:<p>.nogit («вообще без git» при
+    создании — побеждает даже появившийся в папке .git: пользователь
+    мог скопировать внутрь репозиторий с его .git, как moodle) или
+    просто нет .git в папке. Пустой proj (workspace) — по root."""
+    if proj and pj_get(proj, "nogit") == "1":
+        return True
+    if root is None:
+        if not (proj and PROJECTS_ROOT):
+            return False
+        root = PROJECTS_ROOT / proj
+    return not (root / ".git").exists()
+
+
 # --- рабочие пространства (per-user) ------------------------------------
 
 def _ensure_default_ws(user: str) -> int:
