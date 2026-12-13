@@ -692,7 +692,7 @@ const TaskCard = React.memo(function TaskCard({ t, onStop, onCancel,
                                                onDict, dictOn, dictBusy,
                                                pending, pend, onGone,
                                                mergeSel, onMergeOver,
-                                               showOut,
+                                               showOut, nogit,
                                                onMergeDrop,
                                                onMergeLeave }) {
   // свёрнута: ~5 строк задачи; «подробнее» появляется только когда
@@ -1190,7 +1190,7 @@ const TaskCard = React.memo(function TaskCard({ t, onStop, onCancel,
                            : t.mode === "say" ? "📝 заметка"
                            : "🛠 код"} />
             </Tooltip>}
-            {ov.ac &&
+            {ov.ac && !nogit &&
             <Tooltip title={(t.ac === "1"
               ? "автокоммит и пуш после задачи"
               : "изменения не коммитятся автоматически") +
@@ -2238,7 +2238,7 @@ function TopicColumn({ name, sess, count, sel, accent, color, tset,
                       onDict, dictOn, dictBusy, onStats, onSess, pending,
                       skel, tpls, onTplRun, onTplDel, onTplNew,
                       collapsed, onCollapse, full, onFull, chat,
-                      onReset, kick, colKey }) {
+                      onReset, kick, colKey, nogit }) {
   const [menu, setMenu] = useState(null);
   // чат-колонка: следим за прокруткой треда — при уходе от низа
   // показываем плавающую стрелку «к последнему сообщению»
@@ -2442,7 +2442,8 @@ function TopicColumn({ name, sess, count, sel, accent, color, tset,
               : eff.reply_mode === "ask" ? "💬 спросить"
               : eff.reply_mode === "plan" ? "📋 план" : "🛠 код",
              tset?.reply_mode, "режим ответа"],
-            [eff.auto_commit === "1" ? "⚡ автокоммит" : "✋ коммит вручную",
+            [nogit ? null
+              : eff.auto_commit === "1" ? "⚡ автокоммит" : "✋ коммит вручную",
              tset?.auto_commit, "автокоммит после задачи"],
             [eff.model ? "М: " + eff.model : null,
              tset?.model, "модель"],
@@ -3110,6 +3111,7 @@ export default function App() {
       if (dropAt?.col === key && dropAt.idx === i) out.push(mark);
       out.push(
         <TaskCard key={t.stem} t={t} hideTopic
+          nogit={!!nogit[project]}
           showOut={cEff?.show_out === "1"}
           sel={noteSel === t.stem || contSel === t.stem}
           onNote={toggleNote} onCont={toggleCont}
@@ -4338,6 +4340,7 @@ export default function App() {
                   if (c.key === "main")
                     return (
                       <TopicColumn key="main" colKey="main"
+                      nogit={!!nogit[project]}
                         sess={!!mainDef.has_session}
                         onSess={() => setSessDlg(
                           { key: "main",
@@ -4389,6 +4392,7 @@ export default function App() {
                   if (!tp) return null;
                   return (
                     <TopicColumn key={tp.id} colKey={String(tp.id)}
+                      nogit={!!nogit[project]}
                       name={tp.name || `тема #${tp.id}`}
                       sess={tp.has_session}
                       count={byTopic(tp.id).length}
@@ -4453,6 +4457,7 @@ export default function App() {
                 .filter(tid => !fullKey || String(tid) === fullKey)
                 .map(tid =>
                 <TopicColumn key={"t" + tid} colKey={String(tid)}
+                      nogit={!!nogit[project]}
                   name={"тема #" + tid} sess={false}
                   count={byTopic(tid).length}
                   sel={topicSel === String(tid)} accent={accent}
@@ -4610,6 +4615,7 @@ export default function App() {
         </Box>
 
         {project && <Composer project={project} sttStatus={status.stt_status}
+                  nogit={!!nogit[project]}
                   inject={compInj}
                   toast={setToast} accent={accent}
                   onSent={() => { kickEnd(topicSel); loadTasks(); }}
@@ -4683,6 +4689,7 @@ export default function App() {
                toast={setToast}
                pend={fn => pendRun("col:" + sessDlg?.key, fn)} />
       <TopicSettings project={project} dlg={tSetDlg} topics={topics}
+                     nogit={!!nogit[project]}
                      onClose={() => setTSetDlg(null)}
                      onSaved={id => { loadTasks();
                        if (id) selectTopic(String(id)); }}
@@ -4693,6 +4700,7 @@ export default function App() {
                 onClose={() => { setKeysOpen(false);
                                  if (!multiMode) setAddOpen(true); }} />
       <ProjectSettings project={pSetOpen}
+                       nogit={!!nogit[pSetOpen]}
                        onClose={saved => {
                          setPSetOpen(null);
                          if (saved !== true) setColorPreview(null);

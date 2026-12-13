@@ -1397,8 +1397,10 @@ def run_task(task: dict) -> None:
                    os.environ.get("DEVIN_PERMISSION_MODE")
                    or "dangerous"),
                DEVIN_EXPORT_FILE=str(export_path),
+               # у nogit-проекта автокоммит выключен всегда — гита нет
                GIT_AUTO_COMMIT=(
-                   "true" if (opts.get("ac") == "1"
+                   "false" if not (workdir / ".git").exists()
+                   else "true" if (opts.get("ac") == "1"
                               or (opts.get("ac") is None
                                   and _eff_topic_defaults(
                                       tproj, tid)["auto_commit"] == "1"))

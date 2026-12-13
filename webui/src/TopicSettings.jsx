@@ -22,7 +22,7 @@ export const TOPIC_COLORS = [
 ];
 
 export default function TopicSettings({ project, dlg, onClose, onSaved,
-                                       toast, topics }) {
+                                       toast, topics, nogit }) {
   // dlg: {kind:"create"} | {kind:"edit", topic} | {kind:"main", current}
   const [name, setName] = useState("");
   const [color, setColor] = useState("");
@@ -264,6 +264,7 @@ export default function TopicSettings({ project, dlg, onClose, onSaved,
             <MenuItem value="ask">💬 вопрос</MenuItem>
             <MenuItem value="plan">📋 план</MenuItem>
           </TextField>
+          {!nogit &&
           <TextField select label="Автокоммит" size="small" fullWidth
                      disabled={mode === "say"}
                      value={ac}
@@ -272,7 +273,7 @@ export default function TopicSettings({ project, dlg, onClose, onSaved,
             <MenuItem value="">— по умолчанию —</MenuItem>
             <MenuItem value="1">⚡ автокоммит</MenuItem>
             <MenuItem value="0">✋ вручную</MenuItem>
-          </TextField>
+          </TextField>}
           <TextField select label="Быстрый режим" size="small" fullWidth
                      disabled={mode === "say"}
                      value={fast}

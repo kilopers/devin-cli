@@ -1296,6 +1296,8 @@ def _git(workdir, *args) -> tuple:
 
 def offer_commit(task: dict, chat_id, workdir, thread=None) -> None:
     """After a task: flag commit_offered (web buttons) + tg buttons if chat."""
+    if not (workdir / ".git").exists():
+        return   # nogit-проект — коммитить нечего, git только шумит
     try:
         _, st = _git(workdir, "status", "--porcelain")
         dirty = len(st.splitlines()) if st else 0

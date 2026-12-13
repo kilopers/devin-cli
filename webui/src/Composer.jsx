@@ -42,7 +42,8 @@ export default function Composer({ project, sttStatus, toast, onSent,
                                    topicName, topics, mainDef,
                                    note, onNoteDone,
                                    cont, onContDone,
-                                   onTopic, onNewTopic, inject }) {
+                                   onTopic, onNewTopic, inject,
+                                   nogit }) {
   // <md = phone layout: single bottom-nav bar
   const mobile = useMediaQuery(t => t.breakpoints.down("md"));
   const [text, setText] = useState("");
@@ -271,6 +272,7 @@ export default function Composer({ project, sttStatus, toast, onSent,
                     : curMode === "ask" ? "plan"
                     : curMode === "plan" ? "say" : "code" }); }} />
       </Tooltip>
+      {!nogit &&
       <Tooltip title={say ? "у заметки не применяется"
                 : "коммит после задачи" +
                   (ov.ac ? " — переопределено разово" : "")}>
@@ -282,7 +284,7 @@ export default function Composer({ project, sttStatus, toast, onSent,
             onClick={() => setOv({ ...ov,
               ac: curAc === "1" ? "0" : "1" })} />
         </span>
-      </Tooltip>
+      </Tooltip>}
       <Tooltip title={say ? "у заметки не применяется"
                 : "модель следующей задачи" +
                   (ov.model ? " — переопределено разово" : "")}>
