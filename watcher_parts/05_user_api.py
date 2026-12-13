@@ -108,6 +108,7 @@ def _api_project_settings_get():
                     "stt_result": us_get(_current_user(),
                                          f"stt_result:{p}") or "",
                     "model": pj_get(p, "model"),
+                    "nogit": pj_get(p, "nogit"),
                     "agent": pj_get(p, "agent"),
                     "reply_mode": pj_get(p, "reply_mode"),
                     "auto_commit": pj_get(p, "auto_commit"),
@@ -134,6 +135,7 @@ def _api_project_settings_set():
     for k, ok in (("model", None),
                   ("reply_mode", ("", "ask", "code", "plan")),
                   ("auto_commit", ("", "0", "1")),
+                  ("nogit", ("", "1")),
                   ("fast", ("", "0", "1")),
                   ("agent", ("",) + tuple(AGENTS)),
                   ("main_branch", None),
@@ -879,10 +881,14 @@ def _api_files():
 
 
 def _proj_root(proj: str) -> Path:
-    if proj and PROJECTS_ROOT and (PROJECTS_ROOT / proj).is_dir():
-        if not _owns_project(proj):
-            abort(403)
-        return PROJECTS_ROOT / proj
+    if proj and PROJECTS_ROOT:
+        if (PROJECTS_ROOT / proj).is_dir():
+            if not _owns_project(proj):
+                abort(403)
+            return PROJECTS_ROOT / proj
+        # именованный проект без папки — это НЕ workspace: иначе
+        # панель показывает чужие изменения/ветки из WORKDIR
+        abort(404)
     return WORKDIR
 
 
@@ -977,7 +983,7 @@ def _api_branches():
     proj = (request.args.get("project") or "").strip()
     root = _proj_root(proj)
     res = {"ok": True, "branches": [], "main": "", "current": ""}
-    if not (root / ".git").exists():
+    if proj_nogit(proj, root):
         return jsonify(res)
     rc, cur = _git(root, "branch", "--show-current")
     cur = cur.strip()
@@ -1205,8 +1211,8 @@ def _api_diff():
     the collapsible «Изменения» section under the web file tree."""
     proj = (request.args.get("project") or "").strip()
     root = _proj_root(proj)
-    if not (root / ".git").exists():
-        return jsonify({"ok": True, "entries": []})
+    if proj_nogit(proj, root):
+        return jsonify({"ok": True, "entries": [], "total": 0})
     rc, out = _git(root, "status", "--porcelain")
     if rc != 0:
         return jsonify({"ok": False, "error": out[:200]}), 500
@@ -1221,7 +1227,12 @@ def _api_diff():
         if " -> " in path:           # rename: "old -> new"
             path = path.split(" -> ", 1)[1]
         entries.append({"path": path.strip(), "status": status.strip()})
-    return jsonify({"ok": True, "entries": entries})
+    # жёсткий потолок: репо с тысячами изменённых файлов (копия moodle)
+    # иначе отдаёт мегабайты JSON каждые 5 секунд поллинга — браузер
+    # умирает по памяти. Сверху хвоста — total, фронт пишет «N из total»
+    total = len(entries)
+    return jsonify({"ok": True, "entries": entries[:500],
+                    "total": total})
 
 
 @app.get("/api/diff/file")
@@ -1401,7 +1412,10 @@ def _api_build():
     hit = _BUILD_CACHE.get(proj)
     if hit and time.time() - hit[0] < _BUILD_TTL:
         return jsonify(hit[1])
-    res = _build_status(_proj_root(proj))
+    root = _proj_root(proj)
+    if proj_nogit(proj, root):
+        return jsonify({"ok": True, "status": "none"})
+    res = _build_status(root)
     if res.get("ok"):
         _BUILD_CACHE[proj] = (time.time(), res)
     return jsonify(res)

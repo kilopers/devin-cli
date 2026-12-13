@@ -3901,11 +3901,12 @@ export default function App() {
         </Box>
       </Panel>
       <Divider />
+      {!nogit[project] && (<>
       <Webhooks project={project} open={panels.hooks}
                 onToggle={() => togglePanel("hooks")} />
-      {!nogit[project] && (
       <Deploy project={project} open={panels.deploy}
-              onToggle={() => togglePanel("deploy")} />)}
+              onToggle={() => togglePanel("deploy")} />
+      </>)}
       <Divider />
       <ListItemButton dense onClick={() => { setDrawerOpen(false);
                                              setBrowseOpen(true); }}
@@ -4704,7 +4705,8 @@ export default function App() {
                        onClose={saved => {
                          setPSetOpen(null);
                          if (saved !== true) setColorPreview(null);
-                         loadProjSettings(); }}
+                         loadProjSettings();
+                         refreshProjects(); }}
                        onPreview={setColorPreview}
                        onDeleted={refreshProjects}
                        toast={setToast} />

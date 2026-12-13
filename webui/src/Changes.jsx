@@ -623,6 +623,7 @@ export function Deploy({ project, open, onToggle }) {
 export default function Changes({ project, toast, open, onToggle,
                                   bOpen, onToggleB }) {
   const [entries, setEntries] = useState([]);
+  const [total, setTotal] = useState(0);
   const [err, setErr] = useState(null);
   const [diff, setDiff] = useState(null);  // {path, diff?, error?}
   const [build, setBuild] = useState(null);
@@ -635,7 +636,9 @@ export default function Changes({ project, toast, open, onToggle,
       try {
         const d = await apiJson("/api/diff?project=" +
           encodeURIComponent(projRef.current || ""));
-        if (d.ok) { setEntries(d.entries); setErr(null); }
+        if (d.ok) { setEntries(d.entries);
+                    setTotal(d.total ?? d.entries.length);
+                    setErr(null); }
         else setErr(d.error || "ошибка");
       } catch (e) {
         // e.g. old backend without /api/diff (404 → HTML, not JSON)
@@ -679,7 +682,9 @@ export default function Changes({ project, toast, open, onToggle,
         </Typography>
         <Box sx={{ ml: "auto", display: "flex", alignItems: "center",
                    gap: 0.5 }}>
-          <Chip size="small" label={entries.length}
+          <Chip size="small"
+                label={total > entries.length
+                  ? entries.length + "/" + total : total}
                 sx={{ height: 18, fontSize: 11 }} />
         </Box>
       </ListItemButton>
@@ -711,6 +716,12 @@ export default function Changes({ project, toast, open, onToggle,
               </Typography>
             </ListItemButton>
           ))}
+          {total > entries.length &&
+            <Typography variant="caption" color="text.secondary"
+                        sx={{ px: 2, py: 0.5, display: "block" }}>
+              … показаны первые {entries.length} из {total} — список
+              усечён, иначе панель бы зависла
+            </Typography>}
         </Box>
       </Collapse>
 

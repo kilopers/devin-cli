@@ -38,8 +38,8 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from flask import Flask, Response, jsonify, redirect, render_template, \
-    request, session
+from flask import Flask, Response, abort, jsonify, redirect, \
+    render_template, request, session
 from waitress import serve
 from werkzeug.security import check_password_hash, generate_password_hash
 

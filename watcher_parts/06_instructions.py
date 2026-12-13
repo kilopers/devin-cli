@@ -1052,7 +1052,7 @@ def _api_webhooks():
         return jsonify(hit[1])
     root = _proj_root(proj)
     res = {"ok": True, "provider": None, "hooks": []}
-    if (root / ".git").exists():
+    if not proj_nogit(proj, root) and (root / ".git").exists():
         rc, url = _git(root, "remote", "get-url", "origin")
         parsed = _parse_remote(url) if rc == 0 else None
         if parsed:
@@ -2018,8 +2018,12 @@ def _api_project_add():
     if body.get("nogit"):
         # «вообще без git» (v2.5.5): просто пустая папка — никакого
         # git init. Агенты и так работают в local-режиме без .git
-        # (v2.4.36); панель по отсутствию .git прячет ветки/деплой
+        # (v2.4.36); панель по отсутствию .git прячет ветки/деплой.
+        # v2.6.4: выбор закрепляется флагом pj:<p>.nogit — проект
+        # остаётся безгитовым, даже если внутрь скопируют репозиторий
+        # с его собственным .git (случай moodle с 10k файлов)
         dest.mkdir()
+        pj_set(folder, "nogit", "1")
         _register_added_project(folder, title, body.get("ws"))
         log(f"web added NOGIT project {folder} (owner {_current_user()})")
         return jsonify({"ok": True, "folder": folder,
