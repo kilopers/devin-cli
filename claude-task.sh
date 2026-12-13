@@ -55,7 +55,12 @@ GIT_DIRECT=(env -u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy -u NO_
 
 # --- 1. get the repo -------------------------------------------------------
 if [ ! -d "$WORKDIR/.git" ]; then
-    if [ -n "${GIT_REPO_URL:-}" ] && { [ ! -d "$WORKDIR" ] || [ -z "$(ls -A "$WORKDIR" 2>/dev/null)" ]; }; then
+    if [ "${DEVIN_LOCAL_PROJECT:-}" = "1" ]; then
+        # воркер ручается за папку проекта (nogit/ext/workspace):
+        # никакого clone/die — работаем как с local project, пустую создаём
+        mkdir -p "$WORKDIR"
+        warn "$WORKDIR is a local project without .git — no clone, pull or push."
+    elif [ -n "${GIT_REPO_URL:-}" ] && { [ ! -d "$WORKDIR" ] || [ -z "$(ls -A "$WORKDIR" 2>/dev/null)" ]; }; then
         log "Cloning $GIT_REPO_URL -> $WORKDIR"
         mkdir -p "$WORKDIR"
         "${GIT_DIRECT[@]}" clone ${GIT_BRANCH:+--branch "$GIT_BRANCH"} "$GIT_REPO_URL" "$WORKDIR"
@@ -68,7 +73,9 @@ fi
 cd "$WORKDIR"
 
 # --- 2. pull latest --------------------------------------------------------
-if git rev-parse --abbrev-ref '@{u}' >/dev/null 2>&1; then
+if [ ! -d .git ]; then
+    log "local project without .git — skipping git pull."
+elif git rev-parse --abbrev-ref '@{u}' >/dev/null 2>&1; then
     log "Pulling latest changes (ff-only)"
     "${GIT_DIRECT[@]}" pull --ff-only || die "git pull --ff-only failed (history diverged?). Fix the checkout and retry."
 else
@@ -161,7 +168,12 @@ $EXTRA
 When you are done:
 1. Verify your work — run the repo's tests/linters/build if they exist.
 EOF
-if [ "$AUTO_COMMIT" = "true" ]; then
+if [ ! -d .git ]; then
+cat >> "$PROMPT_FILE" <<EOF
+2. This project has NO git repository — do NOT run any git commands at all
+   (no init, add, commit or push). Just create and modify the files directly.
+EOF
+elif [ "$AUTO_COMMIT" = "true" ]; then
 cat >> "$PROMPT_FILE" <<EOF
 2. Stage ALL changes: git add -A
 3. Commit with a clear, conventional message.
@@ -214,14 +226,16 @@ if [ "$AUTO_COMMIT" != "true" ]; then
     log "GIT_AUTO_COMMIT=false — leaving working tree as the agent left it."
     exit 0
 fi
-if [ -n "$(git status --porcelain)" ]; then
-    warn "Working tree still has uncommitted changes:"
-    git status --short >&2
-fi
-if git rev-parse --abbrev-ref '@{u}' >/dev/null 2>&1 \
-    && [ -n "$(git log '@{u}..HEAD' --oneline)" ]; then
-    warn "Unpushed commits detected — pushing as a fallback."
-    "${GIT_DIRECT[@]}" push || warn "Fallback git push failed — push manually."
+if [ -d .git ]; then
+    if [ -n "$(git status --porcelain)" ]; then
+        warn "Working tree still has uncommitted changes:"
+        git status --short >&2
+    fi
+    if git rev-parse --abbrev-ref '@{u}' >/dev/null 2>&1 \
+        && [ -n "$(git log '@{u}..HEAD' --oneline)" ]; then
+        warn "Unpushed commits detected — pushing as a fallback."
+        "${GIT_DIRECT[@]}" push || warn "Fallback git push failed — push manually."
+    fi
 fi
 
 log "Done."

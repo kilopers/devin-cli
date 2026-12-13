@@ -1366,6 +1366,11 @@ def run_task(task: dict) -> None:
     env = dict(os.environ, DEVIN_TASK_FILE=str(task_file),
                TASK_STEM=stem,
                AGENT=akey,
+               # папка проекта без .git (nogit/ext/workspace) — воркер
+               # ручается за workdir: скрипт не клонирует и не падает,
+               # а работает в режиме local project (создаст при нужде)
+               **({"DEVIN_LOCAL_PROJECT": "1"}
+                  if not (workdir / ".git").exists() else {}),
                DEVIN_MODEL=model_sel,
                DEVIN_WORKDIR=str(workdir),
                # оверрайд модели → новая сессия: resume игнорит --model;
