@@ -1366,11 +1366,11 @@ def run_task(task: dict) -> None:
     env = dict(os.environ, DEVIN_TASK_FILE=str(task_file),
                TASK_STEM=stem,
                AGENT=akey,
-               # папка проекта без .git (nogit/ext/workspace) — воркер
-               # ручается за workdir: скрипт не клонирует и не падает,
-               # а работает в режиме local project (создаст при нужде)
+               # папка проекта без .git ИЛИ липкий nogit-флаг — воркер
+               # ручается за workdir: скрипт не клонирует/не пуллит и
+               # не падает, а работает в режиме local project
                **({"DEVIN_LOCAL_PROJECT": "1"}
-                  if not (workdir / ".git").exists() else {}),
+                  if proj_nogit(tproj or "", workdir) else {}),
                DEVIN_MODEL=model_sel,
                DEVIN_WORKDIR=str(workdir),
                # оверрайд модели → новая сессия: resume игнорит --model;
@@ -1399,7 +1399,7 @@ def run_task(task: dict) -> None:
                DEVIN_EXPORT_FILE=str(export_path),
                # у nogit-проекта автокоммит выключен всегда — гита нет
                GIT_AUTO_COMMIT=(
-                   "false" if not (workdir / ".git").exists()
+                   "false" if proj_nogit(tproj or "", workdir)
                    else "true" if (opts.get("ac") == "1"
                               or (opts.get("ac") is None
                                   and _eff_topic_defaults(
