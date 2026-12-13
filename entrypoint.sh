@@ -83,11 +83,44 @@ fi
 cd "$WORKDIR"
 
 # --- 2. pull latest --------------------------------------------------------
+git_pull_locked() {
+    # read-only задачи одного проекта идут параллельно и тянут разом —
+    # pull сериализуем per-project flock'ом (ждём до 120с; сам файл-лок
+    # отпускается сразу по выходе из flock, а не в конце задачи)
+    if command -v flock >/dev/null 2>&1; then
+        flock -w 120 .git/.pull-flock -c "${GIT_DIRECT[*]} pull --ff-only 2>&1"
+    else
+        "${GIT_DIRECT[@]}" pull --ff-only 2>&1
+    fi
+}
+
+clean_stale_git_locks() {
+    # убитый/крэшнувший git (watchtower рестартит воркер прямо посреди
+    # задачи) оставляет .git/*.lock — иначе любая git-операция падает.
+    # Локи старше минуты считаем зависшими, свежие не трогаем.
+    [ -d .git ] || return 0
+    local lk
+    while IFS= read -r lk; do
+        rm -f "$lk" && warn "removed stale git lock: $lk"
+    done < <(find .git -name '*.lock' -mmin +1 2>/dev/null)
+}
+
 if [ ! -d .git ]; then
     log "local project without .git — skipping git pull."
 elif git rev-parse --abbrev-ref '@{u}' >/dev/null 2>&1; then
     log "Pulling latest changes (ff-only)"
-    "${GIT_DIRECT[@]}" pull --ff-only || die "git pull --ff-only failed (history diverged?). Fix the checkout and retry."
+    clean_stale_git_locks
+    pullrc=0
+    pullout=$(git_pull_locked) || pullrc=$?
+    if [ "$pullrc" -ne 0 ] && printf '%s' "$pullout" | grep -q 'index\.lock'; then
+        warn "git pull hit index.lock — cleaning stale locks and retrying once"
+        clean_stale_git_locks
+        sleep 2
+        pullrc=0
+        pullout=$(git_pull_locked) || pullrc=$?
+    fi
+    log "pull: $(printf '%s' "$pullout" | tail -1)"
+    [ "$pullrc" -eq 0 ] || die "git pull --ff-only failed: $(printf '%s' "$pullout" | tail -2 | tr '\n' ' '). Fix the checkout and retry."
 else
     warn "No upstream configured for the current branch — skipping git pull."
 fi
