@@ -82,6 +82,63 @@ def _env_masked(env_name: str) -> str:
     return ("…" + v[-4:]) if len(v) > 4 else v
 
 
+def _validate_proj_dir(p: str, v: str) -> tuple:
+    """Валидация кастомной папки проекта. (ошибка|None, warn|None).
+    Требования: абсолютный путь без выхода через .., существующий
+    каталог, не системный, не пересекается с папками других проектов
+    (иначе два проекта — один workdir: гонки git-lock, общие сессии)."""
+    if not v.startswith("/"):
+        return "папка должна быть абсолютным путём (начинаться с /)", None
+    rp = os.path.realpath(v)
+    if rp != v.rstrip("/"):
+        # symlink/.. — нормализованный путь не совпал с введённым
+        return f"путь нормализуется в {rp} — укажи его явно", None
+    if rp == "/" or rp.startswith(("/etc", "/app", "/tasks", "/proc",
+                                   "/sys", "/root", "/host-keys",
+                                   "/usr", "/bin", "/sbin", "/var",
+                                   "/tmp")):
+        return "системный путь нельзя делать папкой проекта", None
+    if not os.path.isdir(rp):
+        return "каталог не существует — создай его на хосте", None
+    if PROJECTS_ROOT and rp == os.path.realpath(str(PROJECTS_ROOT)):
+        return "корень всех проектов нельзя делать папкой проекта", None
+    # пересечение с другими проектами: совпадение или вложенность.
+    # учитываем и НЕзарегистрированные папки в PROJECTS_ROOT — сканер
+    # автообнаруживает их как проекты, так что любой ребёнок корня занят
+    rp_p = rp + "/"
+    busy = {}   # realpath → имя проекта
+    for q in db_query("SELECT name FROM project_owner WHERE name!=%s",
+                      (p,)):
+        other = _proj_dir(q["name"])
+        if other:
+            busy[os.path.realpath(str(other))] = q["name"]
+    if PROJECTS_ROOT and PROJECTS_ROOT.is_dir():
+        for child in PROJECTS_ROOT.iterdir():
+            if child.is_dir() and child.name != p:
+                busy.setdefault(os.path.realpath(str(child)),
+                                child.name)
+    for op, oname in busy.items():
+        if op == rp or op.startswith(rp_p) or rp.startswith(op + "/"):
+            return (f"пересекается с папкой проекта «{oname}» "
+                    f"({op})", None)
+    # папка вне bind-mount контейнера исчезнет при пересоздании —
+    # не ошибка, но честно предупреждаем
+    warn = None
+    try:
+        mounts = []
+        for ln in open("/proc/mounts"):
+            parts = ln.split()
+            if len(parts) > 1 and parts[1] not in                     ("/", "/proc", "/sys", "/dev") and                     not parts[1].startswith(("/proc", "/sys", "/dev")):
+                mounts.append(parts[1])
+        if not any(rp == m or rp.startswith(m + "/") for m in mounts):
+            warn = ("путь вне примонтированных томов контейнера — "
+                    "содержимое пропадёт при пересоздании воркера; "
+                    "лучше держать проекты внутри /projects")
+    except OSError:
+        pass
+    return None, warn
+
+
 @app.get("/api/project/settings")
 @login_required
 def _api_project_settings_get():
@@ -109,6 +166,8 @@ def _api_project_settings_get():
                                          f"stt_result:{p}") or "",
                     "model": pj_get(p, "model"),
                     "nogit": pj_get(p, "nogit"),
+                    "dir": pj_get(p, "dir"),
+                    "eff_dir": str(_proj_dir(p) or ""),
                     "agent": pj_get(p, "agent"),
                     "reply_mode": pj_get(p, "reply_mode"),
                     "auto_commit": pj_get(p, "auto_commit"),
@@ -132,6 +191,7 @@ def _api_project_settings_set():
     p = (body.get("project") or "").strip()
     if not p or not _owns_project(p):
         return jsonify({"ok": False, "error": "нет доступа"}), 403
+    warn = None   # нефатальное предупреждение — уйдёт в финальном ответе
     for k, ok in (("model", None),
                   ("reply_mode", ("", "ask", "code", "plan")),
                   ("auto_commit", ("", "0", "1")),
@@ -156,6 +216,24 @@ def _api_project_settings_set():
                             "error": "ссылка должна начинаться "
                                      "с http:// или https://"}), 400
         pj_set(p, "url", v)
+    # кастомная папка проекта (pj:<p>.dir): работа проекта идёт в этом
+    # каталоге вместо PROJECTS_ROOT/<имя>. Менять может только владелец
+    # проекта/админ — папка общая для всех юзеров проекта
+    if "dir" in body:
+        v = (body.get("dir") or "").strip()[:300]
+        if v:
+            u = _current_user()
+            if not (_is_admin(u) or _project_owner(p) == u):
+                return jsonify({"ok": False,
+                                "error": "папку проекта может менять "
+                                         "только его владелец"}), 403
+            err, w = _validate_proj_dir(p, v)
+            if err:
+                return jsonify({"ok": False, "error": err}), 400
+            pj_set(p, "dir", v)
+            warn = warn or w
+        else:
+            pj_set(p, "dir", "")   # пусто — сброс на дефолтную папку
     if "mcp" in body:
         v = (body.get("mcp") or "").strip()
         try:  # JSON-объект name → def либо пусто
@@ -198,7 +276,10 @@ def _api_project_settings_set():
     if "stt_result" in body:
         us_set(_current_user(), f"stt_result:{p}",
                str(body.get("stt_result") or "")[:20000])
-    return jsonify({"ok": True})
+    resp = {"ok": True}
+    if warn:
+        resp["warn"] = warn
+    return jsonify(resp)
 
 
 PROTECTED_PROJECTS = {"devin-cli"}   # сам воркер — удалить нельзя
@@ -218,7 +299,8 @@ PROTECTED_PROJECTS = {"devin-cli"}   # сам воркер — удалить н
 #    "output":true}      # показать хвост вывода (дефолт вкл)
 def _proj_actions(p: str) -> list:
     acts = []
-    man = PROJECTS_ROOT and (PROJECTS_ROOT / p / ".devin" / "actions.json")
+    _pd = _proj_dir(p)
+    man = _pd and (_pd / ".devin" / "actions.json")
     if man and man.is_file():
         try:
             acts += json.loads(man.read_text(encoding="utf-8"))
@@ -297,7 +379,7 @@ def _api_action_run():
                "root@host.docker.internal", act["cmd"]]
         cwd = None
     else:
-        root = PROJECTS_ROOT / p
+        root = _proj_dir(p)
         d = (root / act["dir"]).resolve() if act["dir"] else root
         if not d.is_dir() or root.resolve() not in \
                 (d, *d.parents):
@@ -410,7 +492,7 @@ def _compose_status(p):
     cached = _compose_cache.get(p)
     if cached and time.time() - cached[0] < 20:
         return dict(cached[1])
-    root = PROJECTS_ROOT and (PROJECTS_ROOT / p)
+    root = _proj_dir(p)
     compose = None
     if root:
         for fn in ("docker-compose.yml", "docker-compose.yaml",
@@ -536,13 +618,18 @@ def _api_project_delete():
             return jsonify({"ok": False,
                             "error": "по проекту идёт задача — "
                                      "дождись или останови"}), 409
+    # кастомная папка (pj:<p>.dir) — НЕ стираем: она вне воркера,
+    # пользовательское содержимое остаётся на диске; сносим только
+    # дефолтную PROJECTS_ROOT/<имя>
+    custom_dir = (pj_get(p, "dir") or "").strip()
     root = PROJECTS_ROOT / p if PROJECTS_ROOT else None
     db_exec("DELETE FROM project_owner WHERE name=%s", (p,))
     db_exec("DELETE FROM project_ws WHERE name=%s", (p,))
     db_exec("DELETE FROM project_acl WHERE name=%s", (p,))
     db_exec("DELETE FROM instr_attach WHERE project=%s", (p,))
     db_exec("DELETE FROM kv WHERE k LIKE %s", (f"pj:{p}.%",))
-    shutil.rmtree(root, ignore_errors=True)
+    if not custom_dir:
+        shutil.rmtree(root, ignore_errors=True)
     log(f"project {p} deleted by {_current_user()}")
     return jsonify({"ok": True})
 
@@ -773,9 +860,9 @@ def _devin_discuss(msgs: list, user: str | None = None,
     prompt = "\n\n".join(parts)
 
     tmpdir = None
-    if proj and PROJECTS_ROOT and (PROJECTS_ROOT / proj).is_dir() \
-            and _owns_project(proj):
-        workdir = PROJECTS_ROOT / proj          # репо проекта — читаем код
+    _pd = _proj_dir(proj) if proj else None
+    if _pd and _pd.is_dir() and _owns_project(proj):
+        workdir = _pd                           # репо проекта — читаем код
     else:
         tmpdir = Path(tempfile.mkdtemp(prefix="discuss-", dir="/tmp"))
         workdir = tmpdir
@@ -1079,14 +1166,16 @@ def _api_files():
 
 
 def _proj_root(proj: str) -> Path:
-    if proj and PROJECTS_ROOT:
-        if (PROJECTS_ROOT / proj).is_dir():
+    if proj:
+        pdir = _proj_dir(proj)
+        if pdir and pdir.is_dir():
             if not _owns_project(proj):
                 abort(403)
-            return PROJECTS_ROOT / proj
-        # именованный проект без папки — это НЕ workspace: иначе
-        # панель показывает чужие изменения/ветки из WORKDIR
-        abort(404)
+            return pdir
+        if pdir is not None:
+            # именованный проект без папки — это НЕ workspace: иначе
+            # панель показывает чужие изменения/ветки из WORKDIR
+            abort(404)
     return WORKDIR
 
 

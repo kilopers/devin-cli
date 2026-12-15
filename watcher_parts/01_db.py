@@ -1186,7 +1186,8 @@ def _sess_key(tproj: str | None, ext: dict | None = None) -> str:
     if ext:
         return "ext-" + re.sub(r"[^A-Za-z0-9_-]+", "-",
                                ext.get("label") or "default")
-    if tproj and PROJECTS_ROOT and (PROJECTS_ROOT / tproj).is_dir():
+    _pd = _proj_dir(tproj) if tproj else None
+    if tproj and _pd and _pd.is_dir():
         return tproj
     return "_default"
 
@@ -1272,8 +1273,8 @@ def run_task(task: dict) -> None:
     if ext:
         workdir = TASKS_DIR / "ext" / (ext.get("label") or "default")
         workdir.mkdir(parents=True, exist_ok=True)
-    elif tproj and PROJECTS_ROOT and (PROJECTS_ROOT / tproj).is_dir():
-        workdir = PROJECTS_ROOT / tproj
+    elif tproj and _proj_dir(tproj) and _proj_dir(tproj).is_dir():
+        workdir = _proj_dir(tproj)
     else:
         _, workdir = current_project()
     progress_dir = TASKS_DIR / ".progress"

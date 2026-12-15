@@ -5,8 +5,9 @@ def api_status() -> dict:
     branch = ""
     try:
         p = _web_current(_current_user())
-        if p and PROJECTS_ROOT and (PROJECTS_ROOT / p / ".git").exists():
-            rc, b = _git(PROJECTS_ROOT / p, "branch", "--show-current")
+        _pd = _proj_dir(p) if p else None
+        if _pd and (_pd / ".git").exists():
+            rc, b = _git(_pd, "branch", "--show-current")
             branch = b.strip() if rc == 0 else ""
     except Exception:
         pass
@@ -469,7 +470,8 @@ def _user_projects(user: str) -> list:
 
 def _owns_project(name: str) -> bool:
     # «workspace» и прочие несуществующие папки — не проекты, доступны всем
-    if not PROJECTS_ROOT or not (PROJECTS_ROOT / name).is_dir():
+    _pd = _proj_dir(name)
+    if not _pd or not _pd.is_dir():
         return True
     u = _current_user()
     return _is_admin(u) or _project_owner(name) == u or \

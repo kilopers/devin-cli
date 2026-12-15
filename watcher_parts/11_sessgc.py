@@ -25,6 +25,12 @@ def _sess_gc_dirs() -> list:
     dirs = {WORKDIR}
     if PROJECTS_ROOT and PROJECTS_ROOT.is_dir():
         dirs |= {p for p in PROJECTS_ROOT.iterdir() if p.is_dir()}
+    # кастомные папки проектов (pj:<p>.dir) — сессии живут и там
+    for row in db_query("SELECT name FROM project_owner"):
+        pd = _proj_dir(row["name"])
+        if pd and pd.is_dir() and PROJECTS_ROOT and \
+                not str(pd).startswith(str(PROJECTS_ROOT) + "/"):
+            dirs.add(pd)
     ext = TASKS_DIR / "ext"
     if ext.is_dir():
         dirs |= {p for p in ext.iterdir() if p.is_dir()}
