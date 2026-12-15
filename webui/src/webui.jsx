@@ -25,6 +25,7 @@ import KeyIcon from "@mui/icons-material/VpnKey";
 import LockIcon from "@mui/icons-material/Lock";
 import SettingsIcon from "@mui/icons-material/Settings";
 import RepoKeys from "./RepoKeys.jsx";
+import ComposeBtn from "./Compose.jsx";
 import SettingsPage from "./SettingsPage.jsx";
 import Workspaces, { Dot as WsDot } from "./Workspaces.jsx";
 import ProjectSettings from "./ProjectSettings.jsx";
@@ -3593,6 +3594,26 @@ export default function App() {
     setActs([]); setActsLast({});
     loadActs();
   }, [project, loadActs]);
+
+  // compose-сервисы проекта на хосте (docker-compose.yml в корне репа) —
+  // статус опрашиваем раз в 30с, логи тянет сам компонент ComposeBtn
+  const [compData, setCompData] = useState({ services: [] });
+  const loadCompose = useCallback(async () => {
+    const p = projRef.current;
+    if (!p) return;
+    try {
+      const d = await apiJson("/api/compose?project=" +
+        encodeURIComponent(p));
+      if (d.ok) setCompData(d);
+      else setCompData({ services: [] });
+    } catch (e) { setCompData({ services: [] }); }
+  }, []);
+  useEffect(() => {
+    setCompData({ services: [] });
+    loadCompose();
+    const t = setInterval(loadCompose, 30000);
+    return () => clearInterval(t);
+  }, [project, loadCompose]);
   const runAct = async a => {
     setActMenu(null);
     if (a.confirm &&
@@ -4078,8 +4099,11 @@ export default function App() {
                        onSettings={p => setPSetOpen(p)}
                        accent={accent} />)}
 
-        {/* бар ветки: имя + коммит/пуш + новая ветка (xs — в 3 части) */}
-        {brInfo?.current &&
+        {/* бар ветки: имя + коммит/пуш + новая ветка (xs — в 3 части);
+            у nogit-проектов brInfo пуст — бар всё равно рисуем, когда
+            есть действия/compose-сервисы (git-кнопки внутри скрыты) */}
+        {(brInfo?.current || acts.length > 0 ||
+          (compData.services || []).length > 0) &&
           <Box sx={{ display: "flex", alignItems: "center",
                      gap: { xs: 0.5, md: 1 },
                      position: "sticky", top: 48, zIndex: 5,
@@ -4089,14 +4113,18 @@ export default function App() {
                      borderBottom: "1px solid",
                      borderColor: "divider",
                      color: "text.secondary" }}>
-            <AccountTreeIcon sx={{ fontSize: 14, flexShrink: 0 }} />
-            <Typography component="span" variant="caption" noWrap
-                        sx={{ flex: 1, minWidth: 0, fontSize: 11.5,
-                              fontFamily:
-                                "ui-monospace, Menlo, monospace" }}>
-              {brInfo.current}
-            </Typography>
-            {(brInfo.branches || [])
+            {brInfo?.current &&
+              <AccountTreeIcon sx={{ fontSize: 14, flexShrink: 0 }} />}
+            {brInfo?.current &&
+              <Typography component="span" variant="caption" noWrap
+                          sx={{ flex: 1, minWidth: 0, fontSize: 11.5,
+                                fontFamily:
+                                  "ui-monospace, Menlo, monospace" }}>
+                {brInfo.current}
+              </Typography>}
+            {/* flex-распорка при скрытой ветке (nogit): кнопки вправо */}
+            {!brInfo?.current && <Box sx={{ flex: 1, minWidth: 0 }} />}
+            {brInfo?.current && (brInfo.branches || [])
               .find(b => b.current && b.dirty > 0) &&
               <Tooltip title={brInfo.busy
                        ? "по проекту идёт или ждёт очереди задача — коммит заблокирован до её завершения"
@@ -4112,7 +4140,7 @@ export default function App() {
                   ✅ коммит+пуш</Button>
                 </span>
               </Tooltip>}
-            {status.env === "dev" &&
+            {status.env === "dev" && brInfo?.current &&
               <Tooltip title="отправить в прод — слить dev → main, CI соберёт :latest и обновит прод">
                 <Button size="small" variant="contained" color="warning"
                         onClick={askToProd}
@@ -4122,6 +4150,7 @@ export default function App() {
                               whiteSpace: "nowrap", minWidth: 0 }}>
                   🚀 в прод</Button>
               </Tooltip>}
+            {brInfo?.current &&
             <Tooltip title={brInfo.busy
                      ? "по проекту идёт или ждёт очереди задача — ветки заблокированы до её завершения"
                      : "переключить/создать ветку репозитория"}>
@@ -4135,7 +4164,7 @@ export default function App() {
                             whiteSpace: "nowrap", minWidth: 0 }}>
                 🌿 ветка</Button>
               </span>
-            </Tooltip>
+            </Tooltip>}
             {/* ссылка проекта из настроек — мини-кнопка «Проверить»
                 открывает её в новой вкладке; не задана — не рисуем */}
             {projUrl &&
@@ -4159,6 +4188,11 @@ export default function App() {
                               whiteSpace: "nowrap", minWidth: 0 }}>
                   ⚡ действия</Button>
               </Tooltip>}
+            <ComposeBtn project={project}
+                        services={compData.services || []}
+                        composeProject={compData.compose_project || ""}
+                        host={compData.host}
+                        onRefresh={loadCompose} />
           </Box>}
 
         <Menu anchorEl={actMenu} open={!!actMenu}

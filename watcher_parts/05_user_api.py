@@ -320,6 +320,204 @@ def _api_action_run():
     return jsonify({"ok": ok, "output": out if act["output"] else ""})
 
 
+# --- compose services: статус и логи сервисов проекта на хосте ---------
+#
+# У проекта в корне может лежать docker-compose.yml — деплой обычно
+# происходит на этом же хосте (см. sites/*, aiwebdev.ru и пр.). Панель
+# показывает сервисы: жив/лежит + хвост логов. Всё через SSH на хост
+# (тот же доступ, что и host-actions): docker-сокет воркеру не нужен.
+# yaml-парсера в образе нет — нужны только top-level `name:` и ключи
+# `services:`, хватает мини-парсера по индентам.
+def _parse_compose_file(path):
+    """Мини-парсер compose-файла: (name, [services]). Имена сервисов —
+    ключи второго уровня внутри блока services: (индент 2)."""
+    name, services = "", []
+    in_svc = False
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except Exception:
+        return "", []
+    for raw in lines:
+        stripped = raw.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        indent = len(raw) - len(raw.lstrip())
+        if indent == 0:
+            in_svc = stripped == "services:" or stripped == "services"
+            if stripped.startswith("name:") and not name:
+                name = stripped.split(":", 1)[1].strip().strip("\"\'")
+            continue
+        if in_svc and indent == 2:
+            m = re.match(r"^([a-zA-Z0-9_.-]+):\s*(?:#.*)?$", stripped)
+            if m:
+                services.append(m.group(1))
+    return name, services[:30]
+
+
+def _ssh_host_cmd(cmd, timeout=10):
+    """Выполнить команду на хосте; (stdout+stderr, ok). ok=False и при
+    отсутствии ключа — UI тогда показывает «хост недоступен»."""
+    key = Path("/host-keys/host_key")
+    if not key.is_file():
+        return "", False
+    try:
+        r = subprocess.run(
+            ["ssh", "-i", str(key), "-o", "BatchMode=yes",
+             "-o", "StrictHostKeyChecking=no",
+             "-o", "UserKnownHostsFile=/dev/null",
+             "-o", "ConnectTimeout=5",
+             "root@host.docker.internal", cmd],
+            timeout=timeout, capture_output=True, text=True)
+        return (r.stdout or "") + (r.stderr or ""), r.returncode == 0
+    except Exception:
+        return "", False
+
+
+def _docker_probe(filter_expr, timeout=10):
+    """docker ps -a на хосте с фильтром → [{name,state,image,service,
+    project}]. Метки compose (service/project) — из .Labels."""
+    fmt = ("docker ps -a --filter " + filter_expr +
+           " --format \"{{.Names}}\\t{{.State}}\\t{{.Image}}\\t{{.Labels}}\"")
+    out, ok = _ssh_host_cmd(fmt, timeout)
+    rows = []
+    if not ok:
+        return rows, False
+    for line in out.splitlines():
+        parts = line.split("\t")
+        if len(parts) < 4:
+            continue
+        labels = {}
+        for piece in parts[3].split(","):
+            if "=" in piece:
+                k, v = piece.split("=", 1)
+                labels[k.strip()] = v.strip()
+        rows.append({
+            "name": parts[0], "state": parts[1], "image": parts[2],
+            "service": labels.get("com.docker.compose.service", ""),
+            "project": labels.get("com.docker.compose.project", "")})
+    return rows, True
+
+
+_NAME_RE = re.compile(r"^[a-zA-Z0-9_-]+$")
+_compose_cache = {}   # project -> (ts, payload) — не дёргать ssh каждый полл
+
+
+def _compose_status(p):
+    """Статус compose-сервисов проекта. Ответ:
+    {services:[{name,state,container,image}], compose_project, host}.
+    services пуст — нет compose-файла; host=false — нет доступа по ssh,
+    тогда state у всех "unknown"."""
+    cached = _compose_cache.get(p)
+    if cached and time.time() - cached[0] < 20:
+        return dict(cached[1])
+    root = PROJECTS_ROOT and (PROJECTS_ROOT / p)
+    compose = None
+    if root:
+        for fn in ("docker-compose.yml", "docker-compose.yaml",
+                   "compose.yml", "compose.yaml"):
+            if (root / fn).is_file():
+                compose = root / fn
+                break
+    if not compose:
+        payload = {"services": [], "compose_project": "", "host": True}
+        _compose_cache[p] = (time.time(), payload)
+        return dict(payload)
+    yname, declared = _parse_compose_file(compose)
+    if not declared:
+        payload = {"services": [], "compose_project": "", "host": True}
+        _compose_cache[p] = (time.time(), payload)
+        return dict(payload)
+    # имя compose-проекта: оверрайд в kv → name: из yaml → автопоиск по
+    # контейнерам (у devin-cli проект на хосте «devin», а папка
+    # «devin-cli» — находим по метке первого сервиса) → имя папки
+    cp = pj_get(p, "compose_project") or yname or ""
+    host_ok = True
+    rows = []
+    if cp and _NAME_RE.match(cp):
+        rows, host_ok = _docker_probe(
+            "label=com.docker.compose.project=" + cp)
+    if not rows and host_ok:
+        # автопоиск: контейнер первого сервиса выдаёт реальное имя проекта
+        probe_rows, probe_ok = _docker_probe(
+            "label=com.docker.compose.service=" + declared[0])
+        host_ok = host_ok and probe_ok
+        cps = [r["project"] for r in probe_rows if r["project"]]
+        if cps:
+            cp_disc = max(set(cps), key=cps.count)
+            if _NAME_RE.match(cp_disc):
+                rows, host_ok = _docker_probe(
+                    "label=com.docker.compose.project=" + cp_disc)
+                if rows:
+                    cp = cp_disc
+    if not cp:
+        cp = p
+    by_svc = {}
+    for r in rows:
+        if r["service"]:
+            by_svc[r["service"]] = r
+    services = []
+    for svc in declared:
+        r = by_svc.pop(svc, None)
+        services.append({
+            "name": svc,
+            "state": (r["state"] if r else
+                      "absent" if host_ok else "unknown"),
+            "container": r["name"] if r else "",
+            "image": r["image"] if r else ""})
+    # контейнеры проекта, не объявленные в yaml (переименовали сервис и пр.)
+    for svc, r in sorted(by_svc.items()):
+        services.append({"name": svc, "state": r["state"],
+                         "container": r["name"], "image": r["image"],
+                         "extra": True})
+    payload = {"services": services, "compose_project": cp,
+               "host": host_ok}
+    _compose_cache[p] = (time.time(), payload)
+    return dict(payload)
+
+
+@app.get("/api/compose")
+@login_required
+def _api_compose():
+    p = (request.args.get("project") or "").strip()
+    if not p or not _owns_project(p):
+        return jsonify({"ok": False, "error": "нет доступа"}), 403
+    d = _compose_status(p)
+    return jsonify({"ok": True, **d})
+
+
+_ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[a-zA-Z]|\x1b\][^\x07]*\x07")
+
+
+@app.get("/api/compose/logs")
+@login_required
+def _api_compose_logs():
+    p = (request.args.get("project") or "").strip()
+    svc = (request.args.get("service") or "").strip()
+    if not p or not _owns_project(p):
+        return jsonify({"ok": False, "error": "нет доступа"}), 403
+    if not svc or not re.fullmatch(r"[a-zA-Z0-9_.-]+", svc):
+        return jsonify({"ok": False, "error": "bad service"}), 400
+    try:
+        tail = min(max(int(request.args.get("tail") or 15), 1), 200)
+    except (TypeError, ValueError):
+        tail = 15
+    st = _compose_status(p)
+    entry = next((s for s in st["services"] if s["name"] == svc), None)
+    if not entry:
+        return jsonify({"ok": False, "error": "сервис не найден"}), 404
+    if not entry["container"]:
+        return jsonify({"ok": True, "logs": "",
+                        "state": entry["state"]})
+    if not re.fullmatch(r"[a-zA-Z0-9_.-]+", entry["container"]):
+        return jsonify({"ok": False, "error": "bad container"}), 400
+    out, ok = _ssh_host_cmd(
+        "docker logs --tail " + str(tail) + " " + entry["container"] +
+        " 2>&1", timeout=12)
+    out = _ANSI_RE.sub("", out)[-6000:]
+    return jsonify({"ok": ok, "logs": out, "state": entry["state"]})
+
+
+
 @app.post("/api/project/delete")
 @login_required
 def _api_project_delete():
