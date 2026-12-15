@@ -29,6 +29,7 @@ export default function ProjectSettings({ project, onClose, toast,
   const [url, setUrl] = useState("");
   const [title, setTitle] = useState("");
   const [dir, setDir] = useState("");       // кастомная папка (pj:<p>.dir)
+  const [savedDir, setSavedDir] = useState("");  // сохранённая — для диалога удаления
   const [effDir, setEffDir] = useState(""); // эффективная (для подсказки)
 
   useEffect(() => {
@@ -43,7 +44,8 @@ export default function ProjectSettings({ project, onClose, toast,
                    setMcp(j.mcp || ""); setIcon(j.icon || "");
                    setColor(j.color || ""); setUrl(j.url || "");
                    setTitle(j.title || "");
-                   setDir(j.dir || ""); setEffDir(j.eff_dir || ""); });
+                   setDir(j.dir || ""); setSavedDir(j.dir || "");
+                   setEffDir(j.eff_dir || ""); });
     get("/api/agents").then(j =>
       setAgents((j.agents || []).filter(a => a.configured)))
       .catch(() => {});
@@ -215,8 +217,8 @@ export default function ProjectSettings({ project, onClose, toast,
         <DialogTitle>Удалить «{project}»?</DialogTitle>
         <DialogContent>
           <Typography variant="body2">
-            {dir
-              ? <>Проект использует кастомную папку <b>{dir}</b> — она
+            {savedDir
+              ? <>Проект использует кастомную папку <b>{savedDir}</b> — она
                   <b> останется на диске</b>, удалятся только записи в
                   базе (настройки, привязки инструкций, права).</>
               : <>Будет удалена папка проекта на сервере и его записи в
