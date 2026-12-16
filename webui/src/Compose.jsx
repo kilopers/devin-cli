@@ -81,6 +81,19 @@ function ServiceRow({ project, svc }) {
                           fontSize: 10.5 }}>
           {svc.image}
         </Typography>
+        {svc.ports &&
+          <Tooltip title={"открытые порты" +
+                          (svc.ports.includes("→")
+                            ? ": хост→контейнер" : "")} placement="left">
+            <Typography variant="caption" noWrap
+                        sx={{ flexShrink: 0, opacity: 0.75,
+                              fontFamily: "ui-monospace, Menlo, monospace",
+                              fontSize: 11, textAlign: "right",
+                              bgcolor: "action.hover", borderRadius: 0.8,
+                              px: 0.6, py: 0.1 }}>
+              {svc.ports}
+            </Typography>
+          </Tooltip>}
         {svc.container &&
           (open
             ? <ExpandLessIcon sx={{ fontSize: 16, opacity: 0.5 }} />

@@ -457,9 +457,9 @@ def _ssh_host_cmd(cmd, timeout=10):
 
 def _docker_probe(filter_expr, timeout=10):
     """docker ps -a на хосте с фильтром → [{name,state,image,service,
-    project}]. Метки compose (service/project) — из .Labels."""
+    project,ports}]. Метки compose (service/project) — из .Labels."""
     fmt = ("docker ps -a --filter " + filter_expr +
-           " --format \"{{.Names}}\\t{{.State}}\\t{{.Image}}\\t{{.Labels}}\"")
+           " --format \"{{.Names}}\\t{{.State}}\\t{{.Image}}\\t{{.Labels}}\\t{{.Ports}}\"")
     out, ok = _ssh_host_cmd(fmt, timeout)
     rows = []
     if not ok:
@@ -476,8 +476,36 @@ def _docker_probe(filter_expr, timeout=10):
         rows.append({
             "name": parts[0], "state": parts[1], "image": parts[2],
             "service": labels.get("com.docker.compose.service", ""),
-            "project": labels.get("com.docker.compose.project", "")})
+            "project": labels.get("com.docker.compose.project", ""),
+            "ports": _norm_ports(parts[4] if len(parts) > 4 else "")})
     return rows, True
+
+
+def _norm_ports(raw: str) -> str:
+    """Порты контейнера из docker ps .Ports → компактная строка через
+    запятую. Публикация «0.0.0.0:8080->80/tcp» → «8080→80» (дубли
+    ipv4/ipv6 одного маппинга схлопываются), голый expose «3306/tcp» →
+    «3306». Ничего не опубликовано/expose — пустая строка."""
+    seen = {}   # ключ маппинга → показываемое представление
+    for piece in raw.split(","):
+        piece = piece.strip()
+        if not piece:
+            continue
+        m = re.match(r"^(?:[\[\w:.%\]]+)?:(\d+)->(\d+)(?:/(\w+))?$",
+                     piece)
+        if m:   # host:port->port — важен порт хоста, он и есть «открытый»
+            host_p, cont_p = m.group(1), m.group(2)
+            seen.setdefault((host_p, cont_p),
+                            f"{host_p}→{cont_p}" if host_p != cont_p
+                            else host_p)
+            continue
+        m = re.match(r"^(\d+)(?:/(\w+))?$", piece)
+        if m:   # expose без публикации — слушает только внутри сети
+            seen.setdefault(("", m.group(1)), m.group(1))
+    return ", ".join(v for _, v in
+                     sorted(seen.items(),
+                            key=lambda kv: (int(kv[0][0] or kv[0][1]),
+                                            int(kv[0][1]))))
 
 
 _NAME_RE = re.compile(r"^[a-zA-Z0-9_-]+$")
@@ -545,12 +573,13 @@ def _compose_status(p):
             "state": (r["state"] if r else
                       "absent" if host_ok else "unknown"),
             "container": r["name"] if r else "",
-            "image": r["image"] if r else ""})
+            "image": r["image"] if r else "",
+            "ports": r["ports"] if r else ""})
     # контейнеры проекта, не объявленные в yaml (переименовали сервис и пр.)
     for svc, r in sorted(by_svc.items()):
         services.append({"name": svc, "state": r["state"],
                          "container": r["name"], "image": r["image"],
-                         "extra": True})
+                         "ports": r["ports"], "extra": True})
     payload = {"services": services, "compose_project": cp,
                "host": host_ok}
     _compose_cache[p] = (time.time(), payload)
