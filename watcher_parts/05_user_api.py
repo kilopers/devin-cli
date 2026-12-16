@@ -512,6 +512,23 @@ _NAME_RE = re.compile(r"^[a-zA-Z0-9_-]+$")
 _compose_cache = {}   # project -> (ts, payload) — не дёргать ssh каждый полл
 
 
+def _compose_env_project(compose: Path) -> str:
+    """COMPOSE_PROJECT_NAME из .env рядом с compose-файлом — сильный
+    детерминированный сигнал имени проекта (когда .env есть в папке;
+    у гитовых чекаутов его обычно нет — gitignored). Значение
+    нормализуется под правила docker compose: lowercase [a-z0-9_-]."""
+    try:
+        for ln in (compose.parent / ".env").read_text(
+                errors="ignore").splitlines():
+            ln = ln.strip()
+            if ln.startswith("COMPOSE_PROJECT_NAME="):
+                v = ln.split("=", 1)[1].strip().strip('"').strip("'")
+                return re.sub(r"[^a-z0-9_-]", "", v.lower())
+    except OSError:
+        pass
+    return ""
+
+
 def _compose_status(p):
     """Статус compose-сервисов проекта. Ответ:
     {services:[{name,state,container,image}], compose_project, host}.
@@ -537,15 +554,27 @@ def _compose_status(p):
         payload = {"services": [], "compose_project": "", "host": True}
         _compose_cache[p] = (time.time(), payload)
         return dict(payload)
-    # имя compose-проекта: оверрайд в kv → name: из yaml → автопоиск по
-    # контейнерам (у devin-cli проект на хосте «devin», а папка
-    # «devin-cli» — находим по метке первого сервиса) → имя папки
-    cp = pj_get(p, "compose_project") or yname or ""
+    # имя compose-проекта: оверрайд в kv → name: из yaml →
+    # COMPOSE_PROJECT_NAME из .env → ПРЯМОЙ проб по имени проекта панели
+    # (почти всегда compose-проект назван так же — детерминированно) →
+    # автопоиск по контейнерам с предпочтением имени проекта в голосах
+    # (у devin-cli проект на хосте «devin», а папка «devin-cli») →
+    # имя папки. Автопоиск по голому имени сервиса НЕНАДЁЖЕН: типовые
+    # стеки используют одинаковые имена (app/db/web) — на хосте десятки
+    # проектов с service=app, голосование выбирало чужой (mediccrm
+    # вместо chat).
+    cp = pj_get(p, "compose_project") or yname or \
+        _compose_env_project(compose) or ""
     host_ok = True
     rows = []
     if cp and _NAME_RE.match(cp):
         rows, host_ok = _docker_probe(
             "label=com.docker.compose.project=" + cp)
+    if not rows and host_ok and _NAME_RE.match(p) and cp != p:
+        rows, host_ok = _docker_probe(
+            "label=com.docker.compose.project=" + p)
+        if rows:
+            cp = p
     if not rows and host_ok:
         # автопоиск: контейнер первого сервиса выдаёт реальное имя проекта
         probe_rows, probe_ok = _docker_probe(
@@ -553,7 +582,10 @@ def _compose_status(p):
         host_ok = host_ok and probe_ok
         cps = [r["project"] for r in probe_rows if r["project"]]
         if cps:
-            cp_disc = max(set(cps), key=cps.count)
+            # имя проекта панели среди кандидатов — почти наверняка оно;
+            # иначе большинство голосов (при ничьей — произвол, но это
+            # последний фолбэк перед именем папки)
+            cp_disc = p if p in cps else max(set(cps), key=cps.count)
             if _NAME_RE.match(cp_disc):
                 rows, host_ok = _docker_probe(
                     "label=com.docker.compose.project=" + cp_disc)
