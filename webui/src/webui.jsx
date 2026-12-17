@@ -450,6 +450,25 @@ function ChatBusy({ t }) {
     </Box>);
 }
 
+// «🛠 Ход работы» — живой дайджест шагов devin-задачи в модалке вывода
+// (строки из export-json: $ cmd / читает / правит / 💬). Автоскролл
+// вниз при притоке строк — свой, независимый от заморозки терминала
+function DigestPre({ text }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    if (ref.current) ref.current.scrollTop = ref.current.scrollHeight;
+  }, [text]);
+  return (
+    <Box component="pre" ref={ref}
+         sx={{ m: 0, mb: 1, p: 1, fontSize: 11, lineHeight: 1.55,
+               fontFamily: "ui-monospace, Menlo, monospace",
+               bgcolor: "action.hover", borderRadius: 1,
+               whiteSpace: "pre-wrap", wordBreak: "break-word",
+               maxHeight: "25vh", overflow: "auto" }}>
+      {text}
+    </Box>);
+}
+
 // Пузырь диалога чат-колонки (v1.8.93): сообщение юзера справа,
 // ответ агента слева; у идущей задачи — живой очищенный текст
 // (cout) + строка активности; скролла внутри пузыря нет —
@@ -1466,6 +1485,13 @@ const TaskCard = React.memo(function TaskCard({ t, onStop, onCancel,
                   display: "-webkit-box", WebkitBoxOrient: "vertical",
                   WebkitLineClamp: 5, overflow: "hidden" }) }}>
           {promptShown}</Typography>)}
+        {t.status === "running" && t.digest &&
+          <Typography variant="caption" noWrap
+            sx={{ display: "block", mt: 0.6,
+                  fontFamily: "ui-monospace, Menlo, monospace",
+                  fontSize: 11, color: "info.main", opacity: 0.85 }}>
+            {t.digest.trim().split("\n").filter(Boolean).pop()}
+          </Typography>}
         {attEls}
         {maybeCut && (
           <Typography variant="caption"
@@ -1657,10 +1683,26 @@ const TaskCard = React.memo(function TaskCard({ t, onStop, onCancel,
                       </>)
                     : <Typography variant="body2" color="text.secondary">
                         вывод пуст — агент ничего не вернул</Typography>)
-                : ((frozenOut ?? t.output)
-                    ? <pre className="out" ref={outRef}
-                           style={{ maxHeight: "60vh" }}>
-                        {frozenOut ?? t.output}</pre>
+                : ((frozenOut ?? t.output) || t.digest
+                    ? (<>
+                        {t.digest && (<>
+                          <Typography variant="caption"
+                            sx={{ display: "block", fontWeight: 600,
+                                  color: "text.secondary", mb: 0.5 }}>
+                            🛠 Ход работы</Typography>
+                          <DigestPre text={t.digest} />
+                        </>)}
+                        {(frozenOut ?? t.output) ? (<>
+                          {t.digest &&
+                            <Typography variant="caption"
+                              sx={{ display: "block", fontWeight: 600,
+                                    color: "text.secondary", mb: 0.5 }}>
+                              Терминал</Typography>}
+                          <pre className="out" ref={outRef}
+                               style={{ maxHeight: "60vh" }}>
+                            {frozenOut ?? t.output}</pre>
+                        </>) : null}
+                      </>)
                     : <Typography variant="body2" color="text.secondary">
                         {t.status === "queued"
                           ? "в очереди — вывод ещё пуст"
