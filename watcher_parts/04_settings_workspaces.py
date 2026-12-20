@@ -85,6 +85,8 @@ def migrate_env_secrets() -> None:
             "claude.api_key": "ANTHROPIC_API_KEY",
             "deepseek.api_key": "DEEPSEEK_API_KEY",
             "deepseek.base_url": "DEEPSEEK_BASE_URL",
+            "ollama.api_key": "OLLAMA_API_KEY",
+            "ollama.base_url": "OLLAMA_BASE_URL",
             "telegram.bot_token": "TELEGRAM_BOT_TOKEN",
             "gitlab.base_url": "GITLAB_BASE_URL",
             "git.name": "GIT_USER_NAME", "git.email": "GIT_USER_EMAIL",

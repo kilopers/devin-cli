@@ -1653,7 +1653,12 @@ def _fmt_run(text: str, workdir: Path, task_user: str, tag: str,
                DEEPSEEK_BASE_URL=uset("deepseek.base_url", task_user,
                                       "DEEPSEEK_BASE_URL",
                                       "https://api.deepseek.com"),
-               DEEPSEEK_SESS_DIR=str(SESS_DIR / "deepseek"))
+               DEEPSEEK_SESS_DIR=str(SESS_DIR / "deepseek"),
+               OLLAMA_API_KEY=uset("ollama.api_key", task_user,
+                                   "OLLAMA_API_KEY"),
+               OLLAMA_BASE_URL=uset("ollama.base_url", task_user,
+                                    "OLLAMA_BASE_URL"),
+               OLLAMA_SESS_DIR=str(SESS_DIR / "ollama"))
     # fmt-прогон devin — в сторе проекта задачи, иначе его сессии
     # уйдут в глобальную базу и GC их не увидит
     if agent_of(task_ref or {"user": task_user}) == "devin":
