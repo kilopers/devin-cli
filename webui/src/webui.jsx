@@ -338,6 +338,10 @@ function StatusChip({ t }) {
             ? { "& .MuiChip-label": { pl: "12px" } } : {}) }}
     label={failed ? "ошибка"
                 : starting ? "запускается"
+                // «в очереди» поясняется причиной с бэкенда: ждёт
+                // пишущую задачу проекта / все воркеры заняты
+                : t.status === "queued" && t.qreason
+                  ? "в очереди — " + t.qreason
                            : (STATUS_RU[t.status] || t.status)}
     icon={t.status === "running"
       ? <Box component="span" sx={{ width: 10, height: 10, ml: "4px",

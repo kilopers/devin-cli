@@ -215,6 +215,7 @@ def api_tasks(project: str | None = None, limit: int = 5,
     task (immune to new arrivals)."""
     with _run_lock:
         running = set(RUNNING_STEMS)
+        busy_projs = set(RUNNING_PROJS)
     conds, params = [], []
     if project:
         conds.append("project=%s")
@@ -325,6 +326,18 @@ def api_tasks(project: str | None = None, limit: int = 5,
             # «✨ оформить» кладёт md-вариант в output заметки —
             # фронт показывает превью-диалог
             out = r["output"] or ""
+        # причина ожидания в очереди: пишущие (code) задачи проекта
+        # строго сериализуются — движок/модель/сессия роли не играют,
+        # конфликтуют они на файлах и git одного каталога; read-only
+        # (ask/plan) проект не резервируют вовсе. Если проект свободен,
+        # а задача всё ещё ждёт — просто нет свободных воркеров.
+        qreason = ""
+        if st == "queued":
+            rproj = r["project"] or ""
+            if rproj in busy_projs and not _task_ro(r):
+                qreason = "ждёт пишущую задачу проекта"
+            elif len(running) >= WORKER_THREADS:
+                qreason = "все воркеры заняты"
         try:
             o = json.loads(kv_get(f"opts:{stem}") or "{}")
         except ValueError:
@@ -389,6 +402,8 @@ def api_tasks(project: str | None = None, limit: int = 5,
             # горит (sched_on); прогоны серии и якорь с выкл — обычный
             "sched": bool(r.get("sched_id") or stem in anch),
             "sched_on": bool(anch.get(stem)),
+            # причина «в очереди» — чип на карточке поясняет ожидание
+            "qreason": qreason,
             "stats": st_json,
             # «непрочитанный» ответ — фронт тинтует карточку/пузырь;
             # обязан быть в h, иначе снятие флага не доедет поллингом
@@ -422,7 +437,7 @@ def api_tasks(project: str | None = None, limit: int = 5,
                 f"|{bool(r.get('sched_id') or stem in anch)}"
                 f"|{bool(anch.get(stem))}"
                 f"|{bool(r.get('unread'))}"
-                f"|{starting}"
+                f"|{starting}|{qreason}"
                 # у молчаливых devin-задач .out не меняется шагами —
                 # без digest в хэше карточка не узнает о прогрессе
                 f"|{hashlib.md5(digest.encode()).hexdigest()[:16]}"
