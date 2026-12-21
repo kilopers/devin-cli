@@ -3388,15 +3388,19 @@ export default function App() {
     if (all.length)
       setTabs(ts => ts.filter(t => all.includes(t)));
   }, [wsmap]);
+  // MRU-порядок вкладок: активный проект всегда первый, предыдущий
+  // сдвигается следом — ряд сортируется по свежести использования,
+  // новая вкладка тоже встаёт в начало (она и есть самая свежая)
   useEffect(() => {
-    if (project && !tabs.includes(project))
-      setTabs(ts => [...ts, project]);
+    if (project)
+      setTabs(ts => ts[0] === project
+        ? ts : [project, ...ts.filter(t => t !== project)]);
   }, [project]);   // eslint-disable-line react-hooks/exhaustive-deps
   const closeTab = p => {
     const nt = tabs.filter(t => t !== p);
     setTabs(nt);
     if (p !== project) return;
-    const nxt = nt[nt.length - 1] || null;
+    const nxt = nt[0] || null;   // MRU: следующая по свежести
     if (nxt) switchTab(nxt);
     else { setProject(null); projRef.current = null;
            setFeed(new Map()); }
