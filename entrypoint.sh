@@ -231,8 +231,6 @@ cat >> "$PROMPT_FILE" <<EOF
 Finally, print a short summary of what you did.
 EOF
 fi
-PROMPT="$(cat "$PROMPT_FILE")"
-
 # --- 5. run devin ----------------------------------------------------------
 # Sessions are scoped to the working directory: -c resumes the last session
 # of THIS project. Only pass it when the project actually has one.
@@ -243,13 +241,17 @@ if [ "$CONTINUE" = "true" ] \
     log "Continue mode: resuming this project's last session"
 fi
 log "Running devin (model=$MODEL, permission-mode=$PERMISSION_MODE)"
+# Промпт НЕ передаём аргументом (-p "$PROMPT"): он попадает в командную
+# строку процесса, виден в ps aux, и агент, чистящий левоверы широкими
+# pkill/awk-паттернами по словам из своей же задачи, убивал сам себя
+# (exit 137). --prompt-file оставляет в cmdline только путь к файлу.
 # shellcheck disable=SC2086
 devin --model "$MODEL" \
       --permission-mode "$PERMISSION_MODE" \
       --respect-workspace-trust false \
       $CONTINUE_FLAG \
       ${DEVIN_EXPORT_FILE:+--export "$DEVIN_EXPORT_FILE"} \
-      -p "$PROMPT" ${DEVIN_EXTRA_ARGS:-} "$@"
+      --prompt-file "$PROMPT_FILE" -p ${DEVIN_EXTRA_ARGS:-} "$@"
 
 # --- 6. safety net ---------------------------------------------------------
 if [ "$AUTO_COMMIT" != "true" ]; then

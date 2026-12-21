@@ -223,8 +223,6 @@ cat >> "$PROMPT_FILE" <<EOF
 Finally, print a short summary of what you did.
 EOF
 fi
-PROMPT="$(cat "$PROMPT_FILE")"
-
 # --- 5. run claude ----------------------------------------------------------
 CONTINUE_FLAG=""
 if [ "$CONTINUE" = "true" ]; then
@@ -245,13 +243,17 @@ export IS_SANDBOX=1
 log "Running claude (model=$MODEL, permission=$PERMISSION_MODE)"
 # stream-json -> relay: в .out идёт читаемый лог, финальный result-JSON —
 # в DEVIN_EXPORT_FILE (его парсит сборщик статистики движка).
+# Промпт подаём на stdin, а не позиционным аргументом: в cmdline процесса
+# он виден в ps aux, и агент, чистящий левоверы широкими pkill/awk-паттернами
+# по словам из своей же задачи, убивал сам себя (exit 137).
 # shellcheck disable=SC2086
-claude -p "$PROMPT" \
+claude -p \
       --model "$MODEL" \
       "${PERM_ARGS[@]}" \
       --output-format stream-json --verbose \
       $CONTINUE_FLAG \
       ${DEVIN_EXTRA_ARGS:-} "$@" \
+      < "$PROMPT_FILE" \
     | claude-relay.py "${DEVIN_EXPORT_FILE:-}"
 
 # --- 6. safety net ---------------------------------------------------------
