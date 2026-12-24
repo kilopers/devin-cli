@@ -29,6 +29,12 @@ SETTING_FIELDS = [
     ("deepseek.base_url", "DeepSeek base URL", False,
      "пусто = https://api.deepseek.com; для совместимого прокси",
      "DEEPSEEK_BASE_URL", "agents", "text"),
+    ("ollama.base_url", "Ollama base URL машины", False,
+     "http(s)://адрес машины с GPU, напр. http://home.example.com:11434",
+     "OLLAMA_BASE_URL", "agents", "text"),
+    ("ollama.api_key", "Ollama API ключ (необяз.)", True,
+     "пусто = без авторизации; нужен только если сервер за ключом",
+     "OLLAMA_API_KEY", "agents", "text"),
     ("stt.provider", "STT провайдер(ы)", False,
      "gemini / openai / yandex, через запятую — fallback-цепочка",
      "STT_PROVIDER", "stt", "text"),
@@ -82,6 +88,63 @@ def _env_masked(env_name: str) -> str:
     return ("…" + v[-4:]) if len(v) > 4 else v
 
 
+def _validate_proj_dir(p: str, v: str) -> tuple:
+    """Валидация кастомной папки проекта. (ошибка|None, warn|None).
+    Требования: абсолютный путь без выхода через .., существующий
+    каталог, не системный, не пересекается с папками других проектов
+    (иначе два проекта — один workdir: гонки git-lock, общие сессии)."""
+    if not v.startswith("/"):
+        return "папка должна быть абсолютным путём (начинаться с /)", None
+    rp = os.path.realpath(v)
+    if rp != v.rstrip("/"):
+        # symlink/.. — нормализованный путь не совпал с введённым
+        return f"путь нормализуется в {rp} — укажи его явно", None
+    if rp == "/" or rp.startswith(("/etc", "/app", "/tasks", "/proc",
+                                   "/sys", "/root", "/host-keys",
+                                   "/usr", "/bin", "/sbin", "/var",
+                                   "/tmp")):
+        return "системный путь нельзя делать папкой проекта", None
+    if not os.path.isdir(rp):
+        return "каталог не существует — создай его на хосте", None
+    if PROJECTS_ROOT and rp == os.path.realpath(str(PROJECTS_ROOT)):
+        return "корень всех проектов нельзя делать папкой проекта", None
+    # пересечение с другими проектами: совпадение или вложенность.
+    # учитываем и НЕзарегистрированные папки в PROJECTS_ROOT — сканер
+    # автообнаруживает их как проекты, так что любой ребёнок корня занят
+    rp_p = rp + "/"
+    busy = {}   # realpath → имя проекта
+    for q in db_query("SELECT name FROM project_owner WHERE name!=%s",
+                      (p,)):
+        other = _proj_dir(q["name"])
+        if other:
+            busy[os.path.realpath(str(other))] = q["name"]
+    if PROJECTS_ROOT and PROJECTS_ROOT.is_dir():
+        for child in PROJECTS_ROOT.iterdir():
+            if child.is_dir() and child.name != p:
+                busy.setdefault(os.path.realpath(str(child)),
+                                child.name)
+    for op, oname in busy.items():
+        if op == rp or op.startswith(rp_p) or rp.startswith(op + "/"):
+            return (f"пересекается с папкой проекта «{oname}» "
+                    f"({op})", None)
+    # папка вне bind-mount контейнера исчезнет при пересоздании —
+    # не ошибка, но честно предупреждаем
+    warn = None
+    try:
+        mounts = []
+        for ln in open("/proc/mounts"):
+            parts = ln.split()
+            if len(parts) > 1 and parts[1] not in                     ("/", "/proc", "/sys", "/dev") and                     not parts[1].startswith(("/proc", "/sys", "/dev")):
+                mounts.append(parts[1])
+        if not any(rp == m or rp.startswith(m + "/") for m in mounts):
+            warn = ("путь вне примонтированных томов контейнера — "
+                    "содержимое пропадёт при пересоздании воркера; "
+                    "лучше держать проекты внутри /projects")
+    except OSError:
+        pass
+    return None, warn
+
+
 @app.get("/api/project/settings")
 @login_required
 def _api_project_settings_get():
@@ -109,6 +172,8 @@ def _api_project_settings_get():
                                          f"stt_result:{p}") or "",
                     "model": pj_get(p, "model"),
                     "nogit": pj_get(p, "nogit"),
+                    "dir": pj_get(p, "dir"),
+                    "eff_dir": str(_proj_dir(p) or ""),
                     "agent": pj_get(p, "agent"),
                     "reply_mode": pj_get(p, "reply_mode"),
                     "auto_commit": pj_get(p, "auto_commit"),
@@ -132,6 +197,7 @@ def _api_project_settings_set():
     p = (body.get("project") or "").strip()
     if not p or not _owns_project(p):
         return jsonify({"ok": False, "error": "нет доступа"}), 403
+    warn = None   # нефатальное предупреждение — уйдёт в финальном ответе
     for k, ok in (("model", None),
                   ("reply_mode", ("", "ask", "code", "plan")),
                   ("auto_commit", ("", "0", "1")),
@@ -156,6 +222,24 @@ def _api_project_settings_set():
                             "error": "ссылка должна начинаться "
                                      "с http:// или https://"}), 400
         pj_set(p, "url", v)
+    # кастомная папка проекта (pj:<p>.dir): работа проекта идёт в этом
+    # каталоге вместо PROJECTS_ROOT/<имя>. Менять может только владелец
+    # проекта/админ — папка общая для всех юзеров проекта
+    if "dir" in body:
+        v = (body.get("dir") or "").strip()[:300]
+        if v:
+            u = _current_user()
+            if not (_is_admin(u) or _project_owner(p) == u):
+                return jsonify({"ok": False,
+                                "error": "папку проекта может менять "
+                                         "только его владелец"}), 403
+            err, w = _validate_proj_dir(p, v)
+            if err:
+                return jsonify({"ok": False, "error": err}), 400
+            pj_set(p, "dir", v)
+            warn = warn or w
+        else:
+            pj_set(p, "dir", "")   # пусто — сброс на дефолтную папку
     if "mcp" in body:
         v = (body.get("mcp") or "").strip()
         try:  # JSON-объект name → def либо пусто
@@ -198,7 +282,10 @@ def _api_project_settings_set():
     if "stt_result" in body:
         us_set(_current_user(), f"stt_result:{p}",
                str(body.get("stt_result") or "")[:20000])
-    return jsonify({"ok": True})
+    resp = {"ok": True}
+    if warn:
+        resp["warn"] = warn
+    return jsonify(resp)
 
 
 PROTECTED_PROJECTS = {"devin-cli"}   # сам воркер — удалить нельзя
@@ -218,7 +305,8 @@ PROTECTED_PROJECTS = {"devin-cli"}   # сам воркер — удалить н
 #    "output":true}      # показать хвост вывода (дефолт вкл)
 def _proj_actions(p: str) -> list:
     acts = []
-    man = PROJECTS_ROOT and (PROJECTS_ROOT / p / ".devin" / "actions.json")
+    _pd = _proj_dir(p)
+    man = _pd and (_pd / ".devin" / "actions.json")
     if man and man.is_file():
         try:
             acts += json.loads(man.read_text(encoding="utf-8"))
@@ -297,7 +385,7 @@ def _api_action_run():
                "root@host.docker.internal", act["cmd"]]
         cwd = None
     else:
-        root = PROJECTS_ROOT / p
+        root = _proj_dir(p)
         d = (root / act["dir"]).resolve() if act["dir"] else root
         if not d.is_dir() or root.resolve() not in \
                 (d, *d.parents):
@@ -320,6 +408,265 @@ def _api_action_run():
     return jsonify({"ok": ok, "output": out if act["output"] else ""})
 
 
+# --- compose services: статус и логи сервисов проекта на хосте ---------
+#
+# У проекта в корне может лежать docker-compose.yml — деплой обычно
+# происходит на этом же хосте (см. sites/*, aiwebdev.ru и пр.). Панель
+# показывает сервисы: жив/лежит + хвост логов. Всё через SSH на хост
+# (тот же доступ, что и host-actions): docker-сокет воркеру не нужен.
+# yaml-парсера в образе нет — нужны только top-level `name:` и ключи
+# `services:`, хватает мини-парсера по индентам.
+def _parse_compose_file(path):
+    """Мини-парсер compose-файла: (name, [services]). Имена сервисов —
+    ключи второго уровня внутри блока services: (индент 2)."""
+    name, services = "", []
+    in_svc = False
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except Exception:
+        return "", []
+    for raw in lines:
+        stripped = raw.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        indent = len(raw) - len(raw.lstrip())
+        if indent == 0:
+            in_svc = stripped == "services:" or stripped == "services"
+            if stripped.startswith("name:") and not name:
+                name = stripped.split(":", 1)[1].strip().strip("\"\'")
+            continue
+        if in_svc and indent == 2:
+            m = re.match(r"^([a-zA-Z0-9_.-]+):\s*(?:#.*)?$", stripped)
+            if m:
+                services.append(m.group(1))
+    return name, services[:30]
+
+
+def _ssh_host_cmd(cmd, timeout=10):
+    """Выполнить команду на хосте; (stdout+stderr, ok). ok=False и при
+    отсутствии ключа — UI тогда показывает «хост недоступен»."""
+    key = Path("/host-keys/host_key")
+    if not key.is_file():
+        return "", False
+    try:
+        r = subprocess.run(
+            ["ssh", "-i", str(key), "-o", "BatchMode=yes",
+             "-o", "StrictHostKeyChecking=no",
+             "-o", "UserKnownHostsFile=/dev/null",
+             "-o", "ConnectTimeout=5",
+             "root@host.docker.internal", cmd],
+            timeout=timeout, capture_output=True, text=True)
+        return (r.stdout or "") + (r.stderr or ""), r.returncode == 0
+    except Exception:
+        return "", False
+
+
+def _docker_probe(filter_expr, timeout=10):
+    """docker ps -a на хосте с фильтром → [{name,state,image,service,
+    project,ports}]. Метки compose (service/project) — из .Labels."""
+    fmt = ("docker ps -a --filter " + filter_expr +
+           " --format \"{{.Names}}\\t{{.State}}\\t{{.Image}}\\t{{.Labels}}\\t{{.Ports}}\"")
+    out, ok = _ssh_host_cmd(fmt, timeout)
+    rows = []
+    if not ok:
+        return rows, False
+    for line in out.splitlines():
+        parts = line.split("\t")
+        if len(parts) < 4:
+            continue
+        labels = {}
+        for piece in parts[3].split(","):
+            if "=" in piece:
+                k, v = piece.split("=", 1)
+                labels[k.strip()] = v.strip()
+        rows.append({
+            "name": parts[0], "state": parts[1], "image": parts[2],
+            "service": labels.get("com.docker.compose.service", ""),
+            "project": labels.get("com.docker.compose.project", ""),
+            "ports": _norm_ports(parts[4] if len(parts) > 4 else "")})
+    return rows, True
+
+
+def _norm_ports(raw: str) -> str:
+    """Порты контейнера из docker ps .Ports → компактная строка через
+    запятую. Публикация «0.0.0.0:8080->80/tcp» → «8080→80» (дубли
+    ipv4/ipv6 одного маппинга схлопываются), голый expose «3306/tcp» →
+    «3306». Ничего не опубликовано/expose — пустая строка."""
+    seen = {}   # ключ маппинга → показываемое представление
+    for piece in raw.split(","):
+        piece = piece.strip()
+        if not piece:
+            continue
+        m = re.match(r"^(?:[\[\w:.%\]]+)?:(\d+)->(\d+)(?:/(\w+))?$",
+                     piece)
+        if m:   # host:port->port — важен порт хоста, он и есть «открытый»
+            host_p, cont_p = m.group(1), m.group(2)
+            seen.setdefault((host_p, cont_p),
+                            f"{host_p}→{cont_p}" if host_p != cont_p
+                            else host_p)
+            continue
+        m = re.match(r"^(\d+)(?:/(\w+))?$", piece)
+        if m:   # expose без публикации — слушает только внутри сети
+            seen.setdefault(("", m.group(1)), m.group(1))
+    return ", ".join(v for _, v in
+                     sorted(seen.items(),
+                            key=lambda kv: (int(kv[0][0] or kv[0][1]),
+                                            int(kv[0][1]))))
+
+
+_NAME_RE = re.compile(r"^[a-zA-Z0-9_-]+$")
+_compose_cache = {}   # project -> (ts, payload) — не дёргать ssh каждый полл
+
+
+def _compose_env_project(compose: Path) -> str:
+    """COMPOSE_PROJECT_NAME из .env рядом с compose-файлом — сильный
+    детерминированный сигнал имени проекта (когда .env есть в папке;
+    у гитовых чекаутов его обычно нет — gitignored). Значение
+    нормализуется под правила docker compose: lowercase [a-z0-9_-]."""
+    try:
+        for ln in (compose.parent / ".env").read_text(
+                errors="ignore").splitlines():
+            ln = ln.strip()
+            if ln.startswith("COMPOSE_PROJECT_NAME="):
+                v = ln.split("=", 1)[1].strip().strip('"').strip("'")
+                return re.sub(r"[^a-z0-9_-]", "", v.lower())
+    except OSError:
+        pass
+    return ""
+
+
+def _compose_status(p):
+    """Статус compose-сервисов проекта. Ответ:
+    {services:[{name,state,container,image}], compose_project, host}.
+    services пуст — нет compose-файла; host=false — нет доступа по ssh,
+    тогда state у всех "unknown"."""
+    cached = _compose_cache.get(p)
+    if cached and time.time() - cached[0] < 20:
+        return dict(cached[1])
+    root = _proj_dir(p)
+    compose = None
+    if root:
+        for fn in ("docker-compose.yml", "docker-compose.yaml",
+                   "compose.yml", "compose.yaml"):
+            if (root / fn).is_file():
+                compose = root / fn
+                break
+    if not compose:
+        payload = {"services": [], "compose_project": "", "host": True}
+        _compose_cache[p] = (time.time(), payload)
+        return dict(payload)
+    yname, declared = _parse_compose_file(compose)
+    if not declared:
+        payload = {"services": [], "compose_project": "", "host": True}
+        _compose_cache[p] = (time.time(), payload)
+        return dict(payload)
+    # имя compose-проекта: оверрайд в kv → name: из yaml →
+    # COMPOSE_PROJECT_NAME из .env → ПРЯМОЙ проб по имени проекта панели
+    # (почти всегда compose-проект назван так же — детерминированно) →
+    # автопоиск по контейнерам с предпочтением имени проекта в голосах
+    # (у devin-cli проект на хосте «devin», а папка «devin-cli») →
+    # имя папки. Автопоиск по голому имени сервиса НЕНАДЁЖЕН: типовые
+    # стеки используют одинаковые имена (app/db/web) — на хосте десятки
+    # проектов с service=app, голосование выбирало чужой (mediccrm
+    # вместо chat).
+    cp = pj_get(p, "compose_project") or yname or \
+        _compose_env_project(compose) or ""
+    host_ok = True
+    rows = []
+    if cp and _NAME_RE.match(cp):
+        rows, host_ok = _docker_probe(
+            "label=com.docker.compose.project=" + cp)
+    if not rows and host_ok and _NAME_RE.match(p) and cp != p:
+        rows, host_ok = _docker_probe(
+            "label=com.docker.compose.project=" + p)
+        if rows:
+            cp = p
+    if not rows and host_ok:
+        # автопоиск: контейнер первого сервиса выдаёт реальное имя проекта
+        probe_rows, probe_ok = _docker_probe(
+            "label=com.docker.compose.service=" + declared[0])
+        host_ok = host_ok and probe_ok
+        cps = [r["project"] for r in probe_rows if r["project"]]
+        if cps:
+            # имя проекта панели среди кандидатов — почти наверняка оно;
+            # иначе большинство голосов (при ничьей — произвол, но это
+            # последний фолбэк перед именем папки)
+            cp_disc = p if p in cps else max(set(cps), key=cps.count)
+            if _NAME_RE.match(cp_disc):
+                rows, host_ok = _docker_probe(
+                    "label=com.docker.compose.project=" + cp_disc)
+                if rows:
+                    cp = cp_disc
+    if not cp:
+        cp = p
+    by_svc = {}
+    for r in rows:
+        if r["service"]:
+            by_svc[r["service"]] = r
+    services = []
+    for svc in declared:
+        r = by_svc.pop(svc, None)
+        services.append({
+            "name": svc,
+            "state": (r["state"] if r else
+                      "absent" if host_ok else "unknown"),
+            "container": r["name"] if r else "",
+            "image": r["image"] if r else "",
+            "ports": r["ports"] if r else ""})
+    # контейнеры проекта, не объявленные в yaml (переименовали сервис и пр.)
+    for svc, r in sorted(by_svc.items()):
+        services.append({"name": svc, "state": r["state"],
+                         "container": r["name"], "image": r["image"],
+                         "ports": r["ports"], "extra": True})
+    payload = {"services": services, "compose_project": cp,
+               "host": host_ok}
+    _compose_cache[p] = (time.time(), payload)
+    return dict(payload)
+
+
+@app.get("/api/compose")
+@login_required
+def _api_compose():
+    p = (request.args.get("project") or "").strip()
+    if not p or not _owns_project(p):
+        return jsonify({"ok": False, "error": "нет доступа"}), 403
+    d = _compose_status(p)
+    return jsonify({"ok": True, **d})
+
+
+_ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[a-zA-Z]|\x1b\][^\x07]*\x07")
+
+
+@app.get("/api/compose/logs")
+@login_required
+def _api_compose_logs():
+    p = (request.args.get("project") or "").strip()
+    svc = (request.args.get("service") or "").strip()
+    if not p or not _owns_project(p):
+        return jsonify({"ok": False, "error": "нет доступа"}), 403
+    if not svc or not re.fullmatch(r"[a-zA-Z0-9_.-]+", svc):
+        return jsonify({"ok": False, "error": "bad service"}), 400
+    try:
+        tail = min(max(int(request.args.get("tail") or 15), 1), 200)
+    except (TypeError, ValueError):
+        tail = 15
+    st = _compose_status(p)
+    entry = next((s for s in st["services"] if s["name"] == svc), None)
+    if not entry:
+        return jsonify({"ok": False, "error": "сервис не найден"}), 404
+    if not entry["container"]:
+        return jsonify({"ok": True, "logs": "",
+                        "state": entry["state"]})
+    if not re.fullmatch(r"[a-zA-Z0-9_.-]+", entry["container"]):
+        return jsonify({"ok": False, "error": "bad container"}), 400
+    out, ok = _ssh_host_cmd(
+        "docker logs --tail " + str(tail) + " " + entry["container"] +
+        " 2>&1", timeout=12)
+    out = _ANSI_RE.sub("", out)[-6000:]
+    return jsonify({"ok": ok, "logs": out, "state": entry["state"]})
+
+
+
 @app.post("/api/project/delete")
 @login_required
 def _api_project_delete():
@@ -338,13 +685,18 @@ def _api_project_delete():
             return jsonify({"ok": False,
                             "error": "по проекту идёт задача — "
                                      "дождись или останови"}), 409
+    # кастомная папка (pj:<p>.dir) — НЕ стираем: она вне воркера,
+    # пользовательское содержимое остаётся на диске; сносим только
+    # дефолтную PROJECTS_ROOT/<имя>
+    custom_dir = (pj_get(p, "dir") or "").strip()
     root = PROJECTS_ROOT / p if PROJECTS_ROOT else None
     db_exec("DELETE FROM project_owner WHERE name=%s", (p,))
     db_exec("DELETE FROM project_ws WHERE name=%s", (p,))
     db_exec("DELETE FROM project_acl WHERE name=%s", (p,))
     db_exec("DELETE FROM instr_attach WHERE project=%s", (p,))
     db_exec("DELETE FROM kv WHERE k LIKE %s", (f"pj:{p}.%",))
-    shutil.rmtree(root, ignore_errors=True)
+    if not custom_dir:
+        shutil.rmtree(root, ignore_errors=True)
     log(f"project {p} deleted by {_current_user()}")
     return jsonify({"ok": True})
 
@@ -575,9 +927,9 @@ def _devin_discuss(msgs: list, user: str | None = None,
     prompt = "\n\n".join(parts)
 
     tmpdir = None
-    if proj and PROJECTS_ROOT and (PROJECTS_ROOT / proj).is_dir() \
-            and _owns_project(proj):
-        workdir = PROJECTS_ROOT / proj          # репо проекта — читаем код
+    _pd = _proj_dir(proj) if proj else None
+    if _pd and _pd.is_dir() and _owns_project(proj):
+        workdir = _pd                           # репо проекта — читаем код
     else:
         tmpdir = Path(tempfile.mkdtemp(prefix="discuss-", dir="/tmp"))
         workdir = tmpdir
@@ -881,14 +1233,16 @@ def _api_files():
 
 
 def _proj_root(proj: str) -> Path:
-    if proj and PROJECTS_ROOT:
-        if (PROJECTS_ROOT / proj).is_dir():
+    if proj:
+        pdir = _proj_dir(proj)
+        if pdir and pdir.is_dir():
             if not _owns_project(proj):
                 abort(403)
-            return PROJECTS_ROOT / proj
-        # именованный проект без папки — это НЕ workspace: иначе
-        # панель показывает чужие изменения/ветки из WORKDIR
-        abort(404)
+            return pdir
+        if pdir is not None:
+            # именованный проект без папки — это НЕ workspace: иначе
+            # панель показывает чужие изменения/ветки из WORKDIR
+            abort(404)
     return WORKDIR
 
 

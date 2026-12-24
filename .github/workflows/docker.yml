@@ -49,7 +49,12 @@ jobs:
           DEPLOY_HOOK_URL: ${{ github.ref_name == 'dev' && vars.DEPLOY_HOOK_URL_DEV || vars.DEPLOY_HOOK_URL }}
         run: |
           [ -n "$DEPLOY_HOOK_URL" ] || exit 0
+          # Хук — best-effort ускорение деплоя: watchtower на хосте и
+          # без него поллит образы каждые 300с. Dev-инстанс выключен
+          # с ~28.11 (избыточен — прод сам следит за :dev), его хук
+          # отвечает 502 и не должен красить сборку в failure.
           curl -fsS -X POST \
             -H "Authorization: Bearer ${{ secrets.WATCHTOWER_TOKEN }}" \
             -A "Mozilla/5.0" \
-            "$DEPLOY_HOOK_URL"
+            "$DEPLOY_HOOK_URL" \
+            || echo "::warning::deploy hook не сработал (инстанс выключен?) — образ собран и запушен, watchtower подхватит по расписанию 300с"

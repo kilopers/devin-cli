@@ -764,8 +764,9 @@ def current_project(scope: str = "telegram") -> tuple:
         name = kv_get(f"project_web:{_current_user()}")             or kv_get("project_web") or kv_get("project")
     else:
         name = kv_get(f"tg_proj:{_tg_actor()}") or kv_get("project")
-    if name and (PROJECTS_ROOT / name).is_dir():
-        return name, PROJECTS_ROOT / name
+    _pd = _proj_dir(name) if name else None
+    if name and _pd and _pd.is_dir():
+        return name, _pd
     return None, PROJECTS_ROOT
 
 
@@ -1549,9 +1550,8 @@ def handle_callback(cb: dict) -> None:
             return
         db_exec("UPDATE tasks SET commit_offered=0 WHERE stem=%s", (pid,))
         proj = row.get("project")
-        cworkdir = (PROJECTS_ROOT / proj) \
-            if (proj and PROJECTS_ROOT and (PROJECTS_ROOT / proj).is_dir()) \
-            else WORKDIR
+        _pd = _proj_dir(proj) if proj else None
+        cworkdir = _pd if (_pd and _pd.is_dir()) else WORKDIR
         if action == "commit":
             tg_api("answerCallbackQuery", callback_query_id=cb_id,
                    text="Коммичу и пушу…")

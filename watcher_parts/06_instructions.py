@@ -553,8 +553,8 @@ def _api_topic_session():
             "topic": tname}
     title, ago, alive = None, None, None
     if sid:
-        workdir = (PROJECTS_ROOT / p) if (
-            PROJECTS_ROOT and (PROJECTS_ROOT / p).is_dir()) else WORKDIR
+        _pd = _proj_dir(p)
+        workdir = _pd if (_pd and _pd.is_dir()) else WORKDIR
         hit = next((s for s in _devin_sess_list(workdir, p)
                     if s.get("id") == sid), None)
         if hit:
@@ -1228,9 +1228,8 @@ def _api_commit():
         return jsonify({"ok": False, "error": "уже обработано"}), 409
     db_exec("UPDATE tasks SET commit_offered=0 WHERE stem=%s", (stem,))
     proj = row.get("project")
-    cworkdir = (PROJECTS_ROOT / proj) \
-        if (proj and PROJECTS_ROOT and (PROJECTS_ROOT / proj).is_dir()) \
-        else WORKDIR
+    _pd = _proj_dir(proj) if proj else None
+    cworkdir = _pd if (_pd and _pd.is_dir()) else WORKDIR
     if action == "branch":
         name = re.sub(r"[^A-Za-z0-9._/-]+", "-",
                       (body.get("name") or "").strip())[:60].strip("-.")
@@ -1654,7 +1653,12 @@ def _fmt_run(text: str, workdir: Path, task_user: str, tag: str,
                DEEPSEEK_BASE_URL=uset("deepseek.base_url", task_user,
                                       "DEEPSEEK_BASE_URL",
                                       "https://api.deepseek.com"),
-               DEEPSEEK_SESS_DIR=str(SESS_DIR / "deepseek"))
+               DEEPSEEK_SESS_DIR=str(SESS_DIR / "deepseek"),
+               OLLAMA_API_KEY=uset("ollama.api_key", task_user,
+                                   "OLLAMA_API_KEY"),
+               OLLAMA_BASE_URL=uset("ollama.base_url", task_user,
+                                    "OLLAMA_BASE_URL"),
+               OLLAMA_SESS_DIR=str(SESS_DIR / "ollama"))
     # fmt-прогон devin — в сторе проекта задачи, иначе его сессии
     # уйдут в глобальную базу и GC их не увидит
     if agent_of(task_ref or {"user": task_user}) == "devin":
@@ -1698,8 +1702,8 @@ def _fmt_worker(stem: str) -> None:
         tproj = row.get("project")
         task_user = (row.get("user") or _project_owner(tproj)
                      or WEB_ADMIN_USER)
-        if tproj and PROJECTS_ROOT and (PROJECTS_ROOT / tproj).is_dir():
-            workdir = PROJECTS_ROOT / tproj
+        if tproj and _proj_dir(tproj) and _proj_dir(tproj).is_dir():
+            workdir = _proj_dir(tproj)
         else:
             _, workdir = current_project()
         res = _fmt_run(row.get("prompt") or "", workdir, task_user,
@@ -1824,8 +1828,9 @@ def _api_text_format():
     if len(text) > 20000:
         return jsonify({"ok": False, "error": "text too long"}), 400
     u = _current_user()
-    if p and PROJECTS_ROOT and (PROJECTS_ROOT / p).is_dir():
-        workdir = PROJECTS_ROOT / p
+    _pd = _proj_dir(p) if p else None
+    if _pd and _pd.is_dir():
+        workdir = _pd
     else:
         _, workdir = current_project()
     tag = f"tplfmt-{int(time.time())}-{secrets.token_hex(3)}"

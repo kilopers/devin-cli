@@ -25,6 +25,7 @@ import KeyIcon from "@mui/icons-material/VpnKey";
 import LockIcon from "@mui/icons-material/Lock";
 import SettingsIcon from "@mui/icons-material/Settings";
 import RepoKeys from "./RepoKeys.jsx";
+import ComposeBtn from "./Compose.jsx";
 import SettingsPage from "./SettingsPage.jsx";
 import Workspaces, { Dot as WsDot } from "./Workspaces.jsx";
 import ProjectSettings from "./ProjectSettings.jsx";
@@ -337,6 +338,10 @@ function StatusChip({ t }) {
             ? { "& .MuiChip-label": { pl: "12px" } } : {}) }}
     label={failed ? "ошибка"
                 : starting ? "запускается"
+                // «в очереди» поясняется причиной с бэкенда: ждёт
+                // пишущую задачу проекта / все воркеры заняты
+                : t.status === "queued" && t.qreason
+                  ? "в очереди — " + t.qreason
                            : (STATUS_RU[t.status] || t.status)}
     icon={t.status === "running"
       ? <Box component="span" sx={{ width: 10, height: 10, ml: "4px",
@@ -446,6 +451,25 @@ function ChatBusy({ t }) {
       <Typography variant="caption" color="info.main">
         {"Агент " + what}
       </Typography>
+    </Box>);
+}
+
+// «🛠 Ход работы» — живой дайджест шагов devin-задачи в модалке вывода
+// (строки из export-json: $ cmd / читает / правит / 💬). Автоскролл
+// вниз при притоке строк — свой, независимый от заморозки терминала
+function DigestPre({ text }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    if (ref.current) ref.current.scrollTop = ref.current.scrollHeight;
+  }, [text]);
+  return (
+    <Box component="pre" ref={ref}
+         sx={{ m: 0, mb: 1, p: 1, fontSize: 11, lineHeight: 1.55,
+               fontFamily: "ui-monospace, Menlo, monospace",
+               bgcolor: "action.hover", borderRadius: 1,
+               whiteSpace: "pre-wrap", wordBreak: "break-word",
+               maxHeight: "25vh", overflow: "auto" }}>
+      {text}
     </Box>);
 }
 
@@ -1465,6 +1489,13 @@ const TaskCard = React.memo(function TaskCard({ t, onStop, onCancel,
                   display: "-webkit-box", WebkitBoxOrient: "vertical",
                   WebkitLineClamp: 5, overflow: "hidden" }) }}>
           {promptShown}</Typography>)}
+        {t.status === "running" && t.digest &&
+          <Typography variant="caption" noWrap
+            sx={{ display: "block", mt: 0.6,
+                  fontFamily: "ui-monospace, Menlo, monospace",
+                  fontSize: 11, color: "info.main", opacity: 0.85 }}>
+            {t.digest.trim().split("\n").filter(Boolean).pop()}
+          </Typography>}
         {attEls}
         {maybeCut && (
           <Typography variant="caption"
@@ -1656,10 +1687,26 @@ const TaskCard = React.memo(function TaskCard({ t, onStop, onCancel,
                       </>)
                     : <Typography variant="body2" color="text.secondary">
                         вывод пуст — агент ничего не вернул</Typography>)
-                : ((frozenOut ?? t.output)
-                    ? <pre className="out" ref={outRef}
-                           style={{ maxHeight: "60vh" }}>
-                        {frozenOut ?? t.output}</pre>
+                : ((frozenOut ?? t.output) || t.digest
+                    ? (<>
+                        {t.digest && (<>
+                          <Typography variant="caption"
+                            sx={{ display: "block", fontWeight: 600,
+                                  color: "text.secondary", mb: 0.5 }}>
+                            🛠 Ход работы</Typography>
+                          <DigestPre text={t.digest} />
+                        </>)}
+                        {(frozenOut ?? t.output) ? (<>
+                          {t.digest &&
+                            <Typography variant="caption"
+                              sx={{ display: "block", fontWeight: 600,
+                                    color: "text.secondary", mb: 0.5 }}>
+                              Терминал</Typography>}
+                          <pre className="out" ref={outRef}
+                               style={{ maxHeight: "60vh" }}>
+                            {frozenOut ?? t.output}</pre>
+                        </>) : null}
+                      </>)
                     : <Typography variant="body2" color="text.secondary">
                         {t.status === "queued"
                           ? "в очереди — вывод ещё пуст"
@@ -3341,15 +3388,19 @@ export default function App() {
     if (all.length)
       setTabs(ts => ts.filter(t => all.includes(t)));
   }, [wsmap]);
+  // MRU-порядок вкладок: активный проект всегда первый, предыдущий
+  // сдвигается следом — ряд сортируется по свежести использования,
+  // новая вкладка тоже встаёт в начало (она и есть самая свежая)
   useEffect(() => {
-    if (project && !tabs.includes(project))
-      setTabs(ts => [...ts, project]);
+    if (project)
+      setTabs(ts => ts[0] === project
+        ? ts : [project, ...ts.filter(t => t !== project)]);
   }, [project]);   // eslint-disable-line react-hooks/exhaustive-deps
   const closeTab = p => {
     const nt = tabs.filter(t => t !== p);
     setTabs(nt);
     if (p !== project) return;
-    const nxt = nt[nt.length - 1] || null;
+    const nxt = nt[0] || null;   // MRU: следующая по свежести
     if (nxt) switchTab(nxt);
     else { setProject(null); projRef.current = null;
            setFeed(new Map()); }
@@ -3593,6 +3644,26 @@ export default function App() {
     setActs([]); setActsLast({});
     loadActs();
   }, [project, loadActs]);
+
+  // compose-сервисы проекта на хосте (docker-compose.yml в корне репа) —
+  // статус опрашиваем раз в 30с, логи тянет сам компонент ComposeBtn
+  const [compData, setCompData] = useState({ services: [] });
+  const loadCompose = useCallback(async () => {
+    const p = projRef.current;
+    if (!p) return;
+    try {
+      const d = await apiJson("/api/compose?project=" +
+        encodeURIComponent(p));
+      if (d.ok) setCompData(d);
+      else setCompData({ services: [] });
+    } catch (e) { setCompData({ services: [] }); }
+  }, []);
+  useEffect(() => {
+    setCompData({ services: [] });
+    loadCompose();
+    const t = setInterval(loadCompose, 30000);
+    return () => clearInterval(t);
+  }, [project, loadCompose]);
   const runAct = async a => {
     setActMenu(null);
     if (a.confirm &&
@@ -4078,8 +4149,11 @@ export default function App() {
                        onSettings={p => setPSetOpen(p)}
                        accent={accent} />)}
 
-        {/* бар ветки: имя + коммит/пуш + новая ветка (xs — в 3 части) */}
-        {brInfo?.current &&
+        {/* бар ветки: имя + коммит/пуш + новая ветка (xs — в 3 части);
+            у nogit-проектов brInfo пуст — бар всё равно рисуем, когда
+            есть действия/compose-сервисы (git-кнопки внутри скрыты) */}
+        {(brInfo?.current || acts.length > 0 ||
+          (compData.services || []).length > 0) &&
           <Box sx={{ display: "flex", alignItems: "center",
                      gap: { xs: 0.5, md: 1 },
                      position: "sticky", top: 48, zIndex: 5,
@@ -4089,14 +4163,18 @@ export default function App() {
                      borderBottom: "1px solid",
                      borderColor: "divider",
                      color: "text.secondary" }}>
-            <AccountTreeIcon sx={{ fontSize: 14, flexShrink: 0 }} />
-            <Typography component="span" variant="caption" noWrap
-                        sx={{ flex: 1, minWidth: 0, fontSize: 11.5,
-                              fontFamily:
-                                "ui-monospace, Menlo, monospace" }}>
-              {brInfo.current}
-            </Typography>
-            {(brInfo.branches || [])
+            {brInfo?.current &&
+              <AccountTreeIcon sx={{ fontSize: 14, flexShrink: 0 }} />}
+            {brInfo?.current &&
+              <Typography component="span" variant="caption" noWrap
+                          sx={{ flex: 1, minWidth: 0, fontSize: 11.5,
+                                fontFamily:
+                                  "ui-monospace, Menlo, monospace" }}>
+                {brInfo.current}
+              </Typography>}
+            {/* flex-распорка при скрытой ветке (nogit): кнопки вправо */}
+            {!brInfo?.current && <Box sx={{ flex: 1, minWidth: 0 }} />}
+            {brInfo?.current && (brInfo.branches || [])
               .find(b => b.current && b.dirty > 0) &&
               <Tooltip title={brInfo.busy
                        ? "по проекту идёт или ждёт очереди задача — коммит заблокирован до её завершения"
@@ -4112,7 +4190,7 @@ export default function App() {
                   ✅ коммит+пуш</Button>
                 </span>
               </Tooltip>}
-            {status.env === "dev" &&
+            {status.env === "dev" && brInfo?.current &&
               <Tooltip title="отправить в прод — слить dev → main, CI соберёт :latest и обновит прод">
                 <Button size="small" variant="contained" color="warning"
                         onClick={askToProd}
@@ -4122,6 +4200,7 @@ export default function App() {
                               whiteSpace: "nowrap", minWidth: 0 }}>
                   🚀 в прод</Button>
               </Tooltip>}
+            {brInfo?.current &&
             <Tooltip title={brInfo.busy
                      ? "по проекту идёт или ждёт очереди задача — ветки заблокированы до её завершения"
                      : "переключить/создать ветку репозитория"}>
@@ -4135,7 +4214,7 @@ export default function App() {
                             whiteSpace: "nowrap", minWidth: 0 }}>
                 🌿 ветка</Button>
               </span>
-            </Tooltip>
+            </Tooltip>}
             {/* ссылка проекта из настроек — мини-кнопка «Проверить»
                 открывает её в новой вкладке; не задана — не рисуем */}
             {projUrl &&
@@ -4159,6 +4238,11 @@ export default function App() {
                               whiteSpace: "nowrap", minWidth: 0 }}>
                   ⚡ действия</Button>
               </Tooltip>}
+            <ComposeBtn project={project}
+                        services={compData.services || []}
+                        composeProject={compData.compose_project || ""}
+                        host={compData.host}
+                        onRefresh={loadCompose} />
           </Box>}
 
         <Menu anchorEl={actMenu} open={!!actMenu}

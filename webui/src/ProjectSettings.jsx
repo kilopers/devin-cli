@@ -28,6 +28,9 @@ export default function ProjectSettings({ project, onClose, toast,
   const [color, setColor] = useState("");
   const [url, setUrl] = useState("");
   const [title, setTitle] = useState("");
+  const [dir, setDir] = useState("");       // кастомная папка (pj:<p>.dir)
+  const [savedDir, setSavedDir] = useState("");  // сохранённая — для диалога удаления
+  const [effDir, setEffDir] = useState(""); // эффективная (для подсказки)
 
   useEffect(() => {
     if (!project) return;
@@ -40,7 +43,9 @@ export default function ProjectSettings({ project, onClose, toast,
                    setMainBranch(j.main_branch || "");
                    setMcp(j.mcp || ""); setIcon(j.icon || "");
                    setColor(j.color || ""); setUrl(j.url || "");
-                   setTitle(j.title || ""); });
+                   setTitle(j.title || "");
+                   setDir(j.dir || ""); setSavedDir(j.dir || "");
+                   setEffDir(j.eff_dir || ""); });
     get("/api/agents").then(j =>
       setAgents((j.agents || []).filter(a => a.configured)))
       .catch(() => {});
@@ -63,9 +68,13 @@ export default function ProjectSettings({ project, onClose, toast,
       nogit: nogitFlag ? "1" : "",
       main_branch: mainBranch.trim(), mcp: mcp.trim(),
       icon: icon.trim(), color: color.trim(), url: url.trim(),
-      title: title.trim() });
+      title: title.trim(), dir: dir.trim() });
     setBusy(false);
-    if (j.ok) { toast?.("Настройки проекта сохранены"); onClose(true); }
+    if (j.ok) {
+      toast?.(j.warn ? "Сохранено. Внимание: " + j.warn
+                     : "Настройки проекта сохранены");
+      onClose(true);
+    } else toast?.("Не сохранено: " + (j.error || "?"));
   };
 
   const del = async () => {
@@ -148,6 +157,13 @@ export default function ProjectSettings({ project, onClose, toast,
                      value={title}
                      onChange={e => setTitle(e.target.value)}
                      helperText="показываемое имя — пусто = имя папки" />
+          <TextField label="Папка проекта" size="small" fullWidth
+                     value={dir}
+                     onChange={e => setDir(e.target.value)}
+                     helperText={"работа задач идёт в этом каталоге вместо " +
+                                 "умолчального; пусто — стандартная папка в /projects" +
+                                 (effDir ? "; сейчас: " + effDir : "")}
+                     placeholder="/projects/my-custom" />
           <TextField label="Ссылка проекта" size="small" fullWidth
                      value={url}
                      onChange={e => setUrl(e.target.value)}
@@ -201,9 +217,13 @@ export default function ProjectSettings({ project, onClose, toast,
         <DialogTitle>Удалить «{project}»?</DialogTitle>
         <DialogContent>
           <Typography variant="body2">
-            Будет удалена папка проекта на сервере и его записи в базе
-            (настройки, привязки инструкций, права). Репозиторий на
-            GitHub не трогаем. Действие необратимо.
+            {savedDir
+              ? <>Проект использует кастомную папку <b>{savedDir}</b> — она
+                  <b> останется на диске</b>, удалятся только записи в
+                  базе (настройки, привязки инструкций, права).</>
+              : <>Будет удалена папка проекта на сервере и его записи в
+                  базе (настройки, привязки инструкций, права).</>}
+            {" "}Репозиторий на GitHub не трогаем. Действие необратимо.
           </Typography>
         </DialogContent>
         <DialogActions>

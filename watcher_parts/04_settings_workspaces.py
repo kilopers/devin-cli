@@ -85,6 +85,8 @@ def migrate_env_secrets() -> None:
             "claude.api_key": "ANTHROPIC_API_KEY",
             "deepseek.api_key": "DEEPSEEK_API_KEY",
             "deepseek.base_url": "DEEPSEEK_BASE_URL",
+            "ollama.api_key": "OLLAMA_API_KEY",
+            "ollama.base_url": "OLLAMA_BASE_URL",
             "telegram.bot_token": "TELEGRAM_BOT_TOKEN",
             "gitlab.base_url": "GITLAB_BASE_URL",
             "git.name": "GIT_USER_NAME", "git.email": "GIT_USER_EMAIL",
@@ -155,6 +157,21 @@ def pj_set(name: str, key: str, val: str) -> None:
     kv_set(f"pj:{name}", json.dumps(d, ensure_ascii=False))
 
 
+def _proj_dir(proj: str) -> "Path | None":
+    """Эффективная папка проекта: кастомная pj:<p>.dir (задана — она и
+    есть папка проекта; битый путь НЕ фолбэкает молча на дефолт —
+    проверки существования остаются на вызывающем), иначе дефолтная
+    PROJECTS_ROOT/<имя>. None — нет проекта/корня."""
+    if not proj:
+        return None
+    custom = (pj_get(proj, "dir") or "").strip()
+    if custom:
+        return Path(custom)
+    if PROJECTS_ROOT:
+        return PROJECTS_ROOT / proj
+    return None
+
+
 def proj_nogit(proj: str, root=None) -> bool:
     """Проект без git: липкий флаг pj:<p>.nogit («вообще без git» при
     создании — побеждает даже появившийся в папке .git: пользователь
@@ -163,9 +180,9 @@ def proj_nogit(proj: str, root=None) -> bool:
     if proj and pj_get(proj, "nogit") == "1":
         return True
     if root is None:
-        if not (proj and PROJECTS_ROOT):
+        root = _proj_dir(proj)
+        if root is None:
             return False
-        root = PROJECTS_ROOT / proj
     return not (root / ".git").exists()
 
 

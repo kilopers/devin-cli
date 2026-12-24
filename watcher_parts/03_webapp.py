@@ -5,8 +5,9 @@ def api_status() -> dict:
     branch = ""
     try:
         p = _web_current(_current_user())
-        if p and PROJECTS_ROOT and (PROJECTS_ROOT / p / ".git").exists():
-            rc, b = _git(PROJECTS_ROOT / p, "branch", "--show-current")
+        _pd = _proj_dir(p) if p else None
+        if _pd and (_pd / ".git").exists():
+            rc, b = _git(_pd, "branch", "--show-current")
             branch = b.strip() if rc == 0 else ""
     except Exception:
         pass
@@ -104,6 +105,73 @@ def api_models(fresh: bool = False, agent: str = "") -> dict:
             "fresh": bool(fresh), "at": at}
 
 
+_digest_cache = {}   # stem -> (size, mtime, текст дайджеста)
+
+
+def _step_epoch(ts: str) -> "float | None":
+    """ISO-timestamp шага export (`...+00:00`, до наносекунд) → epoch.
+    None — не распарсилось."""
+    if not ts:
+        return None
+    try:
+        from datetime import datetime
+        return datetime.fromisoformat(ts).timestamp()
+    except (ValueError, TypeError):
+        return None
+
+
+def _task_digest(stem: str, started: float, limit: int = 30) -> str:
+    """Живой «ход работы» devin-задачи из export-json
+    (.progress/<stem>.json): строки шагов как в телеграм-дайджесте
+    ($ cmd / читает / правит / 💬 …), отфильтрованные по старту ЭТОЙ
+    задачи — export continue-сессии несёт и шаги прошлых задач.
+    Кэш по (size, mtime) файла: лента поллится каждые 3с, а json на
+    длинной сессии — сотни килобайт."""
+    path = TASKS_DIR / ".progress" / f"{stem}.json"
+    try:
+        stt = path.stat()
+    except OSError:
+        return ""
+    key = (stt.st_size, stt.st_mtime, started)
+    hit = _digest_cache.get(stem)
+    if hit and hit[:3] == key:
+        return hit[3]
+    steps = []
+    for d in _load_transcript_docs(path):
+        if isinstance(d, dict):
+            sl = d.get("steps")
+            if isinstance(sl, list):
+                steps += sl
+            elif "step_id" in d:
+                steps.append(d)
+    if len(steps) > 200:
+        steps = steps[-200:]
+    lines = []
+    for s in steps:
+        if s.get("source") != "agent":
+            continue
+        ep = _step_epoch(s.get("timestamp") or "")
+        # шаги прошлых задач continue-сессии — отсекаем по времени;
+        # шаг без timestamp — оставляем (редкость, хвост всё равно
+        # ограничен limit)
+        if started and ep is not None and ep < started - 2:
+            continue
+        for tc in s.get("tool_calls") or []:
+            ln = _tool_line(tc)
+            if ln:
+                lines.append(ln)
+        msg = (s.get("message") or "").strip()
+        if msg:
+            lines.append("💬 " + msg[:150].replace("\n", " "))
+    digest = "\n".join(lines[-limit:])
+    _digest_cache[stem] = (stt.st_size, stt.st_mtime, started, digest)
+    # дешёвая уборка: не копим стемы завершённых задач бесконечно
+    if len(_digest_cache) > 300:
+        for k in list(_digest_cache)[:100]:
+            _digest_cache.pop(k, None)
+    return digest
+
+
 def _tail(path: Path, limit: int = 12000) -> str:
     try:
         data = path.read_bytes()
@@ -147,6 +215,7 @@ def api_tasks(project: str | None = None, limit: int = 5,
     task (immune to new arrivals)."""
     with _run_lock:
         running = set(RUNNING_STEMS)
+        busy_projs = set(RUNNING_PROJS)
     conds, params = [], []
     if project:
         conds.append("project=%s")
@@ -211,11 +280,16 @@ def api_tasks(project: str | None = None, limit: int = 5,
         cout = ""
         alabel = ""
         starting = False
+        digest = ""
         if st == "running":
             outp = TASKS_DIR / ".progress" / f"{stem}.out"
             out = _tail(outp)
             marker = agent_def(r)["start_marker"]
             alabel = agent_def(r)["label"]
+            # «ход работы» для веба — только у devin (его stdout молчит
+            # на тулколлах); у claude/deepseek .out и так разговорчивый
+            if agent_of(r) == "devin":
+                digest = _task_digest(stem, r.get("started") or 0)
             # живой текст для чат-пузыря «💬 Диалог»: поток после
             # строки start_marker без баннера и обвязки
             cout = _chat_tail(outp, marker)
@@ -252,6 +326,18 @@ def api_tasks(project: str | None = None, limit: int = 5,
             # «✨ оформить» кладёт md-вариант в output заметки —
             # фронт показывает превью-диалог
             out = r["output"] or ""
+        # причина ожидания в очереди: пишущие (code) задачи проекта
+        # строго сериализуются — движок/модель/сессия роли не играют,
+        # конфликтуют они на файлах и git одного каталога; read-only
+        # (ask/plan) проект не резервируют вовсе. Если проект свободен,
+        # а задача всё ещё ждёт — просто нет свободных воркеров.
+        qreason = ""
+        if st == "queued":
+            rproj = r["project"] or ""
+            if rproj in busy_projs and not _task_ro(r):
+                qreason = "ждёт пишущую задачу проекта"
+            elif len(running) >= WORKER_THREADS:
+                qreason = "все воркеры заняты"
         try:
             o = json.loads(kv_get(f"opts:{stem}") or "{}")
         except ValueError:
@@ -302,6 +388,9 @@ def api_tasks(project: str | None = None, limit: int = 5,
             # чат-пузырь «💬 Диалог»: чистый живой текст (без
             # баннера/обвязки) и лейбл движка для «… печатает»
             "cout": cout,
+            # «🛠 ход работы» running-задачи — дайджест шагов из
+            # export-json (devin); у остальных движков/статусов пусто
+            "digest": digest,
             "agent": alabel,
             "task_status": r["task_status"] or "",
             "commit_offered": bool(r["commit_offered"]),
@@ -313,6 +402,8 @@ def api_tasks(project: str | None = None, limit: int = 5,
             # горит (sched_on); прогоны серии и якорь с выкл — обычный
             "sched": bool(r.get("sched_id") or stem in anch),
             "sched_on": bool(anch.get(stem)),
+            # причина «в очереди» — чип на карточке поясняет ожидание
+            "qreason": qreason,
             "stats": st_json,
             # «непрочитанный» ответ — фронт тинтует карточку/пузырь;
             # обязан быть в h, иначе снятие флага не доедет поллингом
@@ -346,7 +437,10 @@ def api_tasks(project: str | None = None, limit: int = 5,
                 f"|{bool(r.get('sched_id') or stem in anch)}"
                 f"|{bool(anch.get(stem))}"
                 f"|{bool(r.get('unread'))}"
-                f"|{starting}"
+                f"|{starting}|{qreason}"
+                # у молчаливых devin-задач .out не меняется шагами —
+                # без digest в хэше карточка не узнает о прогрессе
+                f"|{hashlib.md5(digest.encode()).hexdigest()[:16]}"
                 .encode()).hexdigest()[:12],
         })
     if before:
@@ -469,7 +563,8 @@ def _user_projects(user: str) -> list:
 
 def _owns_project(name: str) -> bool:
     # «workspace» и прочие несуществующие папки — не проекты, доступны всем
-    if not PROJECTS_ROOT or not (PROJECTS_ROOT / name).is_dir():
+    _pd = _proj_dir(name)
+    if not _pd or not _pd.is_dir():
         return True
     u = _current_user()
     return _is_admin(u) or _project_owner(name) == u or \

@@ -25,6 +25,12 @@ def _sess_gc_dirs() -> list:
     dirs = {WORKDIR}
     if PROJECTS_ROOT and PROJECTS_ROOT.is_dir():
         dirs |= {p for p in PROJECTS_ROOT.iterdir() if p.is_dir()}
+    # кастомные папки проектов (pj:<p>.dir) — сессии живут и там
+    for row in db_query("SELECT name FROM project_owner"):
+        pd = _proj_dir(row["name"])
+        if pd and pd.is_dir() and PROJECTS_ROOT and \
+                not str(pd).startswith(str(PROJECTS_ROOT) + "/"):
+            dirs.add(pd)
     ext = TASKS_DIR / "ext"
     if ext.is_dir():
         dirs |= {p for p in ext.iterdir() if p.is_dir()}
@@ -108,10 +114,12 @@ def _sess_gc_claude(cutoff: float, pins: set) -> tuple:
     return seen, removed
 
 
-def _sess_gc_deepseek(cutoff: float, pins: set) -> tuple:
-    """Сессии deepseek-раннера: SESS_DIR/deepseek/<sid>.jsonl +
-    <sid>.json (транскрипт) — файлы-сироты без пина старше cutoff."""
-    root = SESS_DIR / "deepseek"
+def _sess_gc_deepseek(cutoff: float, pins: set,
+                      engine: str = "deepseek") -> tuple:
+    """Сессии deepseek/ollama-раннера (формат общий):
+    SESS_DIR/<engine>/<sid>.jsonl + <sid>.json — сироты без пина
+    старше cutoff."""
+    root = SESS_DIR / engine
     seen = removed = 0
     if not root.is_dir():
         return seen, removed
@@ -122,7 +130,7 @@ def _sess_gc_deepseek(cutoff: float, pins: set) -> tuple:
                 continue
             f.unlink()
             removed += 1
-            log(f"sess-gc: removed deepseek session {f.name}")
+            log(f"sess-gc: removed {engine} session {f.name}")
         except Exception as e:
             log(f"sess-gc: rm {f} failed: {e}")
     return seen, removed
@@ -135,10 +143,12 @@ def sess_gc() -> None:
     dl, dr = _sess_gc_devin(cutoff, pins)
     cl, cr = _sess_gc_claude(cutoff, pins)
     dsl, dsr = _sess_gc_deepseek(cutoff, pins)
+    ol, orr = _sess_gc_deepseek(cutoff, pins, engine="ollama")
     kv_set("sess_gc_at", str(time.time()))
     log(f"sess-gc done: devin {dr}/{dl} removed, "
         f"claude {cr}/{cl} removed, "
-        f"deepseek {dsr}/{dsl} removed, pins={len(pins)}")
+        f"deepseek {dsr}/{dsl} removed, "
+        f"ollama {orr}/{ol} removed, pins={len(pins)}")
 
 
 def sess_gc_cron() -> None:

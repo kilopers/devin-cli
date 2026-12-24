@@ -26,7 +26,11 @@ export default function AgentSel({ agents, onChanged, toast }) {
   if (!agents) return null;
   const list = agents.agents || [];
   const cur = list.find(a => a.key === agents.default);
-  const icon = a => a.key === "claude" ? "🟣" : "🔷";
+  const icon = a => a.key === "claude" ? "🟣"
+    : a.key === "ollama" ? "🦙" : "🔷";
+  // ollama авторизуется адресом машины, а не ключом — диалог другой
+  const isBase = (auth?.cred_field || "").endsWith("base_url")
+                 && auth?.key === "ollama";
 
   const pick = async a => {
     setAnchor(null);
@@ -37,6 +41,10 @@ export default function AgentSel({ agents, onChanged, toast }) {
   };
 
   const saveKey = async () => {
+    if (isBase && !/^https?:\/\//.test(key.trim())) {
+      toast?.("Адрес должен начинаться с http:// или https://");
+      return;
+    }
     setBusy(true);
     const j = await post("/api/settings", { [auth.cred_field]: key.trim() });
     setBusy(false);
@@ -94,8 +102,12 @@ export default function AgentSel({ agents, onChanged, toast }) {
         </DialogTitle>
         <DialogContent>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-            Откройте страницу ключей, создайте ключ и вставьте его ниже —
-            он сохранится в настройках аккаунта (зашифровано).
+            {isBase
+              ? "Впишите адрес машины, где крутится Ollama (ваш GPU) — " +
+                "например http://home.example.com:11434. Трафик идёт " +
+                "напрямую, прокси воркера обходится."
+              : "Откройте страницу ключей, создайте ключ и вставьте его ниже — " +
+                "он сохранится в настройках аккаунта (зашифровано)."}
           </Typography>
           {!!auth?.auth_url &&
             <Button size="small" variant="outlined" component="a"
@@ -104,8 +116,9 @@ export default function AgentSel({ agents, onChanged, toast }) {
               🔗 {auth.auth_url.replace(/^https?:\/\//, "")}
             </Button>}
           <TextField size="small" fullWidth autoFocus
-                     label={auth?.label + " API ключ"}
-                     placeholder="sk-…"
+                     label={isBase ? "Base URL машины с Ollama"
+                                  : auth?.label + " API ключ"}
+                     placeholder={isBase ? "http://…:11434" : "sk-…"}
                      value={key}
                      onChange={e => setKey(e.target.value)}
                      onKeyDown={e => e.key === "Enter" && key.trim() && saveKey()} />

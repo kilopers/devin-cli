@@ -1186,7 +1186,8 @@ def _sess_key(tproj: str | None, ext: dict | None = None) -> str:
     if ext:
         return "ext-" + re.sub(r"[^A-Za-z0-9_-]+", "-",
                                ext.get("label") or "default")
-    if tproj and PROJECTS_ROOT and (PROJECTS_ROOT / tproj).is_dir():
+    _pd = _proj_dir(tproj) if tproj else None
+    if tproj and _pd and _pd.is_dir():
         return tproj
     return "_default"
 
@@ -1243,13 +1244,13 @@ def _pin_split(val: str) -> tuple:
     v = (val or "").strip()
     if not v:
         return "", ""
-    m = re.match(r"^(devin|claude|deepseek):(.+)$", v)
+    m = re.match(r"^(devin|claude|deepseek|ollama):(.+)$", v)
     if m:
         return m.group(1), m.group(2)
     if re.fullmatch(r"[0-9a-f]{8}-[0-9a-f-]{20,}", v, re.I):
         return "claude", v
     if re.fullmatch(r"[0-9a-f]{12}", v, re.I):
-        return "deepseek", v
+        return "deepseek", v   # sid-формат ollama тот же 12 hex
     return "devin", v
 
 
@@ -1272,8 +1273,8 @@ def run_task(task: dict) -> None:
     if ext:
         workdir = TASKS_DIR / "ext" / (ext.get("label") or "default")
         workdir.mkdir(parents=True, exist_ok=True)
-    elif tproj and PROJECTS_ROOT and (PROJECTS_ROOT / tproj).is_dir():
-        workdir = PROJECTS_ROOT / tproj
+    elif tproj and _proj_dir(tproj) and _proj_dir(tproj).is_dir():
+        workdir = _proj_dir(tproj)
     else:
         _, workdir = current_project()
     progress_dir = TASKS_DIR / ".progress"
@@ -1415,6 +1416,11 @@ def run_task(task: dict) -> None:
                                       "DEEPSEEK_BASE_URL",
                                       "https://api.deepseek.com"),
                DEEPSEEK_SESS_DIR=str(SESS_DIR / "deepseek"),
+               OLLAMA_API_KEY=uset("ollama.api_key", task_user,
+                                   "OLLAMA_API_KEY"),
+               OLLAMA_BASE_URL=uset("ollama.base_url", task_user,
+                                    "OLLAMA_BASE_URL"),
+               OLLAMA_SESS_DIR=str(SESS_DIR / "ollama"),
                GIT_USER_NAME=uset("git.name", task_user, "GIT_USER_NAME",
                                   "devin-bot"),
                GIT_USER_EMAIL=uset("git.email", task_user,
@@ -1556,7 +1562,7 @@ def run_task(task: dict) -> None:
     # deepseek: .out — лог тул-цикла (🔧 bash…, └ exit=N… сырых
     # ssh/curl-команд), чистый финальный ответ агента лежит в
     # export-json — в карточку и тг уходит только он
-    if akey == "deepseek" and export_path.exists():
+    if akey in ("deepseek", "ollama") and export_path.exists():
         try:
             _d = json.loads(export_path.read_text(errors="replace"))
             if (_d.get("result") or "").strip():

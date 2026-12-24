@@ -27,6 +27,8 @@ CLAUDE_TASK = os.environ.get("CLAUDE_TASK_BIN",
                              "/usr/local/bin/claude-task")
 DEEPSEEK_TASK = os.environ.get("DEEPSEEK_TASK_BIN",
                                "/usr/local/bin/deepseek-task")
+OLLAMA_TASK = os.environ.get("OLLAMA_TASK_BIN",
+                             "/usr/local/bin/ollama-task")
 
 
 def _devin_resume_arg(session_id: str) -> str:
@@ -257,7 +259,8 @@ def deepseek_models() -> list:
 
 
 def _deepseek_collect_stats(export_path: Path, started: float,
-                            finished: float) -> dict:
+                            finished: float,
+                            engine: str = "deepseek") -> dict:
     """Метрики завершённой deepseek-задачи из result-JSON
     deepseek_runner'а: usage(prompt_tokens/prompt_cache_hit_tokens/
     prompt_cache_miss_tokens/completion_tokens) + session_id + model."""
@@ -284,7 +287,7 @@ def _deepseek_collect_stats(export_path: Path, started: float,
         pass
     if started and finished:
         st["duration"] = max(0, int(finished - started))
-    uid = _model_uid(st.get("model") or "", "deepseek")
+    uid = _model_uid(st.get("model") or "", engine)
     if uid:
         st["model_uid"] = uid
     return st
@@ -330,6 +333,89 @@ def _deepseek_cost(st: dict) -> float | None:
     return round(uncached * p["input"] / 1e6
                  + cached * p["cached"] / 1e6
                  + completion * p["output"] / 1e6, 6)
+
+
+# ------------------------------------------------------------------ ollama
+# Ollama — локальные модели через OpenAI-совместимый API (домашний GPU
+# пользователя). Механика агента — в ollama_runner.py (копия deepseek-
+# раннера: function-calling цикл, свои jsonl-сессии, NDJSON-транскрипт).
+# Отличия: авторизация — адрес машины (OLLAMA_BASE_URL), ключ опционален;
+# прокси обходим всегда (домашний сервер доступен напрямую); стоимость
+# задачи всегда $0 — железо пользователя.
+
+OLLAMA_SESS_DIR = Path(os.environ.get(
+    "OLLAMA_SESSIONS_BASE", str(SESS_DIR / "ollama")))
+
+_OLLAMA_FALLBACK_MODELS = (
+    ("qwen2.5-coder:32b", "Qwen2.5 Coder 32B (локально)"),
+)
+
+
+def _ollama_base(user: str) -> str:
+    base = (uset("ollama.base_url", user, "OLLAMA_BASE_URL")
+            or uset("ollama.base_url", WEB_ADMIN_USER, "OLLAMA_BASE_URL")
+            or "").rstrip("/")
+    if base and not base.endswith("/v1"):
+        base += "/v1"
+    return base
+
+
+def ollama_models() -> list:
+    """[{id, description, family, info}] — GET /v1/models машины юзера
+    (прокси обходим — как и раннер), фолбэк статик. Кэш —
+    models_cache:ollama."""
+    try:
+        who = _current_user() or WEB_ADMIN_USER
+    except Exception:
+        who = WEB_ADMIN_USER
+    base = _ollama_base(who)
+    key = uset("ollama.api_key", who, "OLLAMA_API_KEY") \
+        or uset("ollama.api_key", WEB_ADMIN_USER, "OLLAMA_API_KEY")
+    models = []
+    if base:
+        try:
+            headers = {}
+            if key:
+                headers["Authorization"] = f"Bearer {key}"
+            req = urllib.request.Request(base + "/models",
+                                         headers=headers)
+            # напрямую, минуя mihomo-прокси контейнера — домашний
+            # сервер пользователя недоступен через чужой прокси
+            opener = urllib.request.build_opener(
+                urllib.request.ProxyHandler({}))
+            data = json.loads(opener.open(req, timeout=20).read())
+            for m in data.get("data") or []:
+                mid = m.get("id")
+                if not mid:
+                    continue
+                models.append({"id": mid, "description": mid,
+                               "family": "Ollama",
+                               "info": {"label": mid,
+                                        "cost_summary":
+                                            "локально · $0"}})
+        except Exception as e:
+            log(f"ollama models list failed: {e}")
+    if not models:
+        for mid, name in _OLLAMA_FALLBACK_MODELS:
+            models.append({"id": mid, "description": name,
+                           "family": "Ollama",
+                           "info": {"label": name,
+                                    "cost_summary": "локально · $0"}})
+    try:
+        kv_set("models_cache:ollama",
+               json.dumps(models, ensure_ascii=False))
+        kv_set("models_cache_at:ollama", str(int(time.time())))
+    except Exception:
+        pass
+    return models
+
+
+def _ollama_collect_stats(export_path: Path, started: float,
+                          finished: float) -> dict:
+    """Формат result-JSON общий с deepseek — переиспользуем сборщик,
+    только model_uid считаем в каталоге ollama."""
+    return _deepseek_collect_stats(export_path, started, finished,
+                                   engine="ollama")
 
 
 # ------------------------------------------------------------------ реестр
@@ -387,6 +473,25 @@ AGENTS = {
         "cred_file": None,
         "auth_url": "https://platform.deepseek.com/api_keys",
         "default_model": "deepseek-chat",
+    },
+    "ollama": {
+        "label": "Ollama",
+        "bin": OLLAMA_TASK,
+        # баннера нет — раннер сразу печатает маркеры в .out
+        "start_marker": None,
+        "resume_arg": _devin_resume_arg,        # раннер понимает --resume
+        "models": ollama_models,
+        "transcripts": OLLAMA_SESS_DIR,
+        "mcp_config": None,                     # MCP пока не поддержан
+        "stats": _ollama_collect_stats,
+        # локальное железо пользователя — стоимость задачи всегда 0
+        "cost": lambda st: 0.0,
+        # движок «настроен» когда задан адрес машины, ключ опционален
+        "cred_key": "ollama.base_url",
+        "cred_env": "OLLAMA_BASE_URL",
+        "cred_file": None,
+        "auth_url": "",                         # консоли нет — локально
+        "default_model": "qwen2.5-coder:32b",
     },
 }
 
