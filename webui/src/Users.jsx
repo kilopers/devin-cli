@@ -4,7 +4,7 @@ import { useState } from "react";
 import {
   Dialog, DialogTitle, DialogContent, DialogActions, Button,
   Stack, Typography, IconButton, TextField, List, ListItem,
-  ListItemText, ListItemSecondaryAction, Alert, Tooltip,
+  ListItemText, ListItemSecondaryAction, Alert, Tooltip, Chip,
 } from "@mui/material";
 import DeleteIcon from "@mui/icons-material/Delete";
 import AddIcon from "@mui/icons-material/Add";
@@ -15,6 +15,7 @@ export default function Users({ open, onClose, me }) {
   const [permFor, setPermFor] = useState(null); // юзер модалки прав
   const [allProj, setAllProj] = useState([]);
   const [granted, setGranted] = useState(new Set());
+  const [shared, setShared] = useState(new Set()); // «общие карточки»
   const [login, setLogin] = useState("");
   const [pw, setPw] = useState("");
   const [busy, setBusy] = useState(false);
@@ -38,12 +39,14 @@ export default function Users({ open, onClose, me }) {
       get("/api/projects"), get("/api/users/perms?user=" + encodeURIComponent(u))]);
     setAllProj(pr.projects || []);
     setGranted(new Set(pe.granted || []));
+    setShared(new Set(pe.shared || []));
     setPermFor(u); setMsg(null);
   };
 
   const savePerms = async () => {
     const j = await post("/api/users/perms",
-                         { user: permFor, projects: [...granted] });
+                         { user: permFor, projects: [...granted],
+                           shared: [...shared].filter(p => granted.has(p)) });
     if (j.ok) setMsg({ ok: true,
       text: `доступ ${permFor}: ${j.granted.join(", ") || "ничего"}` });
     setPermFor(null);
@@ -115,6 +118,8 @@ export default function Users({ open, onClose, me }) {
         <Typography variant="caption" color="text.secondary">
           Отмеченные проекты юзер увидит у себя и сможет в них работать.
           В git он ходит ключами владельца (токен зашит в remote).
+          «Общие» — юзер видит и продолжает ВСЕ задачи проекта (лента
+          и диалог общие с владельцем), а не только свои карточки.
         </Typography>
         <List dense>
           {allProj.map(p => (
@@ -124,6 +129,20 @@ export default function Users({ open, onClose, me }) {
                 return n; })}>
               <ListItemText primary={p}
                 secondary={granted.has(p) ? "доступ есть" : "нет доступа"} />
+              {granted.has(p) &&
+                <ListItemSecondaryAction>
+                  <Tooltip title={shared.has(p)
+                    ? "карточки общие: видит все задачи проекта"
+                    : "карточки раздельные: видит только свои"}>
+                    <Chip size="small" label="общие"
+                      color={shared.has(p) ? "primary" : "default"}
+                      variant={shared.has(p) ? "filled" : "outlined"}
+                      onClick={e => { e.stopPropagation(); setShared(s => {
+                        const n = new Set(s);
+                        n.has(p) ? n.delete(p) : n.add(p);
+                        return n; }); }} />
+                  </Tooltip>
+                </ListItemSecondaryAction>}
             </ListItem>
           ))}
           {!allProj.length &&

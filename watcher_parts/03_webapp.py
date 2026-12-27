@@ -230,7 +230,8 @@ def api_tasks(project: str | None = None, limit: int = 5,
             conds.append("topic_id=%s")
             params.append(int(topic))
     # разграничение по владельцу: не-админ видит только свои задачи
-    vc, vp = _vis_cond()
+    # (при «общих карточках» проекта — все, фильтр не нужен)
+    vc, vp = _vis_cond(project=project)
     if vc:
         conds.append(vc)
         params += vp
@@ -239,7 +240,7 @@ def api_tasks(project: str | None = None, limit: int = 5,
     # порядок внутри колонки — tasks.sort (dnd-перестановка);
     # изначально он = created, так что старые задачи не прыгают
     rows = db_query(sql + " ORDER BY sort, created", params)
-    tvis, tvp = _vis_cond()
+    tvis, tvp = _vis_cond(project=project)
     trows = (db_query("SELECT id, name, model, reply_mode, auto_commit"
                       " FROM topics WHERE project=%s"
                       + (f" AND {tvis}" if tvis else ""),
@@ -571,28 +572,47 @@ def _owns_project(name: str) -> bool:
         name in _granted_projects(u)
 
 
-def _vis_cond(col: str = "user", user: str | None = None) -> tuple:
+def _vis_shared(project: str | None, user: str | None = None) -> bool:
+    """«Общие карточки»: юзеру выдан доступ к проекту с флагом shared —
+    он видит и трогает все задачи/темы проекта, как владелец/админ
+    (но прав владельца проекта это НЕ даёт — только видимость внутри).
+    Админу флаг не нужен — он и так всё видит."""
+    u = user or _current_user()
+    if not u or not project or _is_admin(u):
+        return False
+    r = db_query("SELECT shared FROM project_acl"
+                 " WHERE name=%s AND user=%s", (project, u))
+    return bool(r and r[0].get("shared"))
+
+
+def _vis_cond(col: str = "user", user: str | None = None,
+              project: str | None = None) -> tuple:
     """Условие видимости строки по владельцу (tasks/topics) для SQL:
     админ — без фильтра, не-админ — только свои строки (col=<юзер>);
     строки с пустым user считаются админскими/системными и не-админу
-    не показываются. Возвращает (условие без AND, [параметры])."""
+    не показываются. При shared-доступе к проекту фильтр не нужен —
+    карточки общие. Возвращает (условие без AND, [параметры])."""
     u = user or _current_user()
-    if _is_admin(u):
+    if _is_admin(u) or _vis_shared(project, u):
         return "", []
     return f"{col}=%s", [u]
 
 
-def _vis_owns(row_user, user: str | None = None) -> bool:
-    """Владеет ли юзер строкой (задача/тема): админ — любой."""
+def _vis_owns(row_user, user: str | None = None,
+              project: str | None = None) -> bool:
+    """Владеет ли юзер строкой (задача/тема): админ — любой; при
+    shared-доступе к проекту строки общие — тоже любой."""
     u = user or _current_user()
-    return _is_admin(u) or (row_user or "") == u
+    return _is_admin(u) or (row_user or "") == u \
+        or _vis_shared(project, u)
 
 
 def _tsess_key(tproj: str | None, user: str = "") -> str:
     """kv-ключ пина сессии «главной» колонки проекта. У не-админа —
     свой персональный: в проекте с несколькими юзерами чужой диалог
     не должен резюмиться (иначе контекст чужой сессии утекает в ответы
-    агента). У админа/пустого юзера — общий legacy-ключ."""
-    if user and not _is_admin(user):
+    агента). У админа/пустого юзера — общий legacy-ключ; у юзера с
+    «общими карточками» — тоже общий: лента одна, диалог один."""
+    if user and not _is_admin(user) and not _vis_shared(tproj, user):
         return f"tsess:{user}:{tproj or ''}"
     return f"tsess:{tproj or ''}"
