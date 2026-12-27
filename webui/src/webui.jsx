@@ -1553,7 +1553,11 @@ const TaskCard = React.memo(function TaskCard({ t, onStop, onCancel,
                   display: "-webkit-box", WebkitBoxOrient: "vertical",
                   WebkitLineClamp: 5, overflow: "hidden" }) }}>
           {promptShown}</Typography>)}
-        {t.status === "running" && (t.digest || t.hb) &&
+        {/* !! обязательно: digest="" и hb=0 в первые секунды прогона
+            (а у claude/deepseek/ollama — всегда) дают цепочке
+            `true && ("" || 0)` значение числа 0, и React рисует его
+            как голый текст «0» после текста задачи */}
+        {t.status === "running" && !!(t.digest || t.hb) &&
           <Box sx={{ display: "flex", alignItems: "center", gap: 0.7,
                      mt: 0.6 }}>
             <Pulse hb={t.hb} />
