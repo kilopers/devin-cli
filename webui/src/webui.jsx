@@ -457,13 +457,6 @@ function ChatBusy({ t }) {
 // «🛠 Ход работы» — живой дайджест шагов devin-задачи в модалке вывода
 // (строки из export-json: $ cmd / читает / правит / 💬). Автоскролл
 // вниз при притоке строк — свой, независимый от заморозки терминала
-// overflow-y: overlay — скроллбар поверх контента, не отнимает
-// ширину (ровняет ряд «＋ задача» с карточками); Firefox его не знает —
-// там остаётся auto, иначе невалидное значение выбросило бы скролл вовсе
-const OVERFLOW_Y = (typeof CSS !== "undefined" && CSS.supports
-                    && CSS.supports("overflow-y", "overlay"))
-                   ? "overlay" : "auto";
-
 function DigestPre({ text }) {
   const ref = useRef(null);
   useEffect(() => {
@@ -1553,7 +1546,11 @@ const TaskCard = React.memo(function TaskCard({ t, onStop, onCancel,
                   display: "-webkit-box", WebkitBoxOrient: "vertical",
                   WebkitLineClamp: 5, overflow: "hidden" }) }}>
           {promptShown}</Typography>)}
-        {t.status === "running" && (t.digest || t.hb) &&
+        {/* !! обязательно: digest="" и hb=0 в первые секунды прогона
+            (а у claude/deepseek/ollama — всегда) дают цепочке
+            `true && ("" || 0)` значение числа 0, и React рисует его
+            как голый текст «0» после текста задачи */}
+        {t.status === "running" && !!(t.digest || t.hb) &&
           <Box sx={{ display: "flex", alignItems: "center", gap: 0.7,
                      mt: 0.6 }}>
             <Pulse hb={t.hb} />
@@ -2633,8 +2630,37 @@ function TopicColumn({ name, sess, count, sel, accent, color, tset,
               </Box>
             </Box>))}
         </Box>}
-      {!chat &&
-      <Box sx={{ px: 0.8, pt: 0.8, flexShrink: 0 }}>
+      <Box ref={bodyRef} onScroll={onBodyScroll}
+           sx={{ p: 0.8, display: "flex", flexDirection: "column",
+                 gap: 0.8, flex: 1, minHeight: 0,
+                 overflowY: "auto",
+                 // X-скролла у ленты нет: крестик ✕ пузыря (right:-7)
+                 // вылезал на ~0.6px за край и включал горизонтальный
+                 // скролл — в углу, где сходятся скроллбары, Chrome
+                 // рисовал белый ::-webkit-scrollbar-corner
+                 overflowX: "hidden",
+                 "&::-webkit-scrollbar-corner":
+                   { bgcolor: "transparent" },
+                 // скролл не «протекает» наружу: у края ленты крутится
+                 // только она, а не вся страница; Y-контейн —
+                 // X-оверсcroll остаётся доске, иначе горизонтальный
+                 // свайп между колонками над телом чата съедался
+                 overscrollBehaviorY: "contain",
+                 "& > *": { flexShrink: 0 },
+                 "&::-webkit-scrollbar": { width: 8 } }}
+           onDragOver={chat ? undefined : onBodyOver}
+           onDrop={chat ? undefined : onBodyDrop}>
+        {!chat &&
+        // ряд «＋ задача» — ВНУТРИ скролл-ленты, sticky-первый ребёнок:
+        // он в одной ширинной раскладке с карточками, поэтому правый
+        // край микрофона совпадает с краем карточек ВСЕГДА — и со
+        // скроллбаром, и без (overflow:overlay в современных браузерах
+        // просто алиас auto и ширину не экономит, а компенсации ширины
+        // скроллбара браузерно-зависимы). При прокрутке прилипает к
+        // верху — кнопка всегда на месте; непрозрачный фон повторяет
+        // фон колонки — проезжающие под ним карточки не просвечивают
+        <Box sx={{ position: "sticky", top: 0, zIndex: 10,
+                  bgcolor: color || "background.paper" }}>
         {(() => { const btnC = boostColor(color) || accent
                                 || "#5e6ad2";
           return (
@@ -2673,31 +2699,7 @@ function TopicColumn({ name, sess, count, sel, accent, color, tset,
                 </IconButton></span>
               </Tooltip>}
             </Box>); })()}
-      </Box>}
-      <Box ref={bodyRef} onScroll={onBodyScroll}
-           sx={{ p: 0.8, display: "flex", flexDirection: "column",
-                 gap: 0.8, flex: 1, minHeight: 0,
-                 // overlay: скроллбар плавает поверх контента и не
-                 // отнимает 8px ширины у карточек — иначе ряд «＋ задача»
-                 // с микрофоном (он вне скролл-зоны) торчал правее
-                 // правого края карточек ровно на ширину скроллбара
-                 overflowY: OVERFLOW_Y,
-                 // X-скролла у ленты нет: крестик ✕ пузыря (right:-7)
-                 // вылезал на ~0.6px за край и включал горизонтальный
-                 // скролл — в углу, где сходятся скроллбары, Chrome
-                 // рисовал белый ::-webkit-scrollbar-corner
-                 overflowX: "hidden",
-                 "&::-webkit-scrollbar-corner":
-                   { bgcolor: "transparent" },
-                 // скролл не «протекает» наружу: у края ленты крутится
-                 // только она, а не вся страница; Y-контейн —
-                 // X-оверсcroll остаётся доске, иначе горизонтальный
-                 // свайп между колонками над телом чата съедался
-                 overscrollBehaviorY: "contain",
-                 "& > *": { flexShrink: 0 },
-                 "&::-webkit-scrollbar": { width: 8 } }}
-           onDragOver={chat ? undefined : onBodyOver}
-           onDrop={chat ? undefined : onBodyDrop}>
+        </Box>}
         {skel &&
           <Skeleton variant="rounded" height={76}
                     sx={{ borderRadius: "10px", flexShrink: 0 }} />}

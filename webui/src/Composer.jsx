@@ -572,7 +572,8 @@ export default function Composer({ project, sttStatus, toast, onSent,
           id="composer-input"
           multiline minRows={1} maxRows={50} fullWidth size="small"
           sx={{ "& .MuiInputBase-root": { maxHeight: "80vh",
-                                          overflowY: "auto" } }}
+                                          overflowY: "auto" },
+                "& .MuiOutlinedInput-root": { borderRadius: "12px" } }}
           placeholder={cont ? "Доделать в этой карточке…"
                             : chat ? "Спросить…"
                             : say
@@ -590,8 +591,7 @@ export default function Composer({ project, sttStatus, toast, onSent,
             if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
               e.preventDefault(); send();
             }
-          }}
-          sx={{ "& .MuiOutlinedInput-root": { borderRadius: "12px" } }} />
+          }} />
         {shownStat && (
           <Typography variant="caption" color="text.secondary"
                       sx={{ display: "block", pt: 0.2, fontSize: 11 }}>
@@ -662,7 +662,8 @@ export default function Composer({ project, sttStatus, toast, onSent,
             id="composer-input"
             multiline minRows={1} maxRows={50} fullWidth size="small"
             sx={{ "& .MuiInputBase-root": { maxHeight: "80vh",
-                                            overflowY: "auto" } }}
+                                            overflowY: "auto" },
+                  "& .MuiOutlinedInput-root": { borderRadius: "12px" } }}
             placeholder={(cont ? "Доделать в этой карточке — тот же текст, та же сессия"
              : say
              ? (note ? "Дописать в карточку…"
@@ -680,8 +681,7 @@ export default function Composer({ project, sttStatus, toast, onSent,
               if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
                 e.preventDefault(); send();
               }
-            }}
-            sx={{ "& .MuiOutlinedInput-root": { borderRadius: "12px" } }} />
+            }} />
           </Box>
         </Grid>
         <Grid size={{ xs: 12, sm: "auto" }}>
