@@ -473,6 +473,29 @@ function DigestPre({ text }) {
     </Box>);
 }
 
+// Картинка-вложение: миниатюра с zoom-in, клик — просмотр в модалке
+// на весь экран (закрывается кликом в любом месте / Esc), а не новая
+// вкладка — так заметно удобнее вернуться к ленте
+function AttImg({ url, alt, sx }) {
+  const [open, setOpen] = useState(false);
+  return (<>
+    <Box component="img" src={url} alt={alt}
+         onClick={e => { e.stopPropagation(); setOpen(true); }}
+         sx={{ ...sx, cursor: "zoom-in" }} />
+    <Dialog open={open} onClose={() => setOpen(false)} maxWidth={false}
+      onClick={() => setOpen(false)}
+      PaperProps={{ sx: { bgcolor: "transparent", boxShadow: "none",
+                          m: 1, maxWidth: "none", maxHeight: "none",
+                          overflow: "visible" } }}
+      sx={{ cursor: "zoom-out" }}>
+      <Box component="img" src={url} alt={alt}
+           sx={{ display: "block", maxWidth: "94vw", maxHeight: "92vh",
+                 objectFit: "contain", borderRadius: "6px",
+                 boxShadow: "0 8px 48px rgba(0,0,0,.55)" }} />
+    </Dialog>
+  </>);
+}
+
 // Пузырь диалога чат-колонки (v1.8.93): сообщение юзера справа,
 // ответ агента слева; у идущей задачи — живой очищенный текст
 // (cout) + строка активности; скролла внутри пузыря нет —
@@ -522,10 +545,9 @@ const ChatMsg = React.memo(function ChatMsg({ t, accent, onDel,
     const img = /\.(jpe?g|png|gif|webp|avif|bmp|heic|svg)$/i.test(a);
     const gap = txt || i ? 0.5 : 0;
     return img ? (
-      <Box key={i} component="img" src={url} alt={a}
-           onClick={() => window.open(url, "_blank")}
-           sx={{ display: "block", maxWidth: "100%", maxHeight: 280,
-                 borderRadius: "8px", mt: gap, cursor: "zoom-in" }} />
+      <AttImg key={i} url={url} alt={a}
+              sx={{ display: "block", maxWidth: "100%", maxHeight: 280,
+                    borderRadius: "8px", mt: gap }} />
     ) : (
       <Box key={i} component="a" href={url} target="_blank"
            sx={{ display: "inline-flex", alignItems: "center",
@@ -750,12 +772,10 @@ const TaskCard = React.memo(function TaskCard({ t, onStop, onCancel,
     const url = "/api/task/" + t.stem + "/attach/" + i;
     const img = /\.(jpe?g|png|gif|webp|avif|bmp|heic|svg)$/i.test(a);
     return img ? (
-      <Box key={i} component="img" src={url} alt={a}
-           onClick={() => window.open(url, "_blank")}
-           sx={{ display: "block", maxWidth: "100%", maxHeight: 200,
-                 borderRadius: "8px", border: "1px solid",
-                 borderColor: "divider", mt: 0.8,
-                 cursor: "zoom-in" }} />
+      <AttImg key={i} url={url} alt={a}
+              sx={{ display: "block", maxWidth: "100%", maxHeight: 200,
+                    borderRadius: "8px", border: "1px solid",
+                    borderColor: "divider", mt: 0.8 }} />
     ) : (
       <Box key={i} component="a" href={url} target="_blank"
            sx={{ display: "inline-flex", alignItems: "center",
