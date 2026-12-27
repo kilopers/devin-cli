@@ -50,6 +50,20 @@ MAX_TURNS = 120
 OUT_CAP = 4000        # хвост вывода инструмента — контексты короче
 HIST_MSGS = 36        # сколько последних сообщений держим при resume/росте
 
+# пустой/обрезанный ход без инструментов — не финал: локальные модели
+# так завершаются при переполнении контекста, уходе ответа в reasoning
+# или глюке генерации; без подталкивания задача «кончалась» mid-work
+# болтовнёй вроде «теперь делаю X» — финального ответа не было никогда
+_NUDGE = ("Похоже, твой последний ответ оборвался или вышел пустым. "
+          "Продолжи работу над задачей: если остались шаги — выполни "
+          "их инструментами; если всё готово — дай финальное резюме "
+          "результата.")
+_SUMMARY_ASK = ("Работа над задачей завершилась без итогового ответа "
+                "(исчерпаны ходы или ответы обрывались). Инструменты "
+                "больше недоступны. Дай финальное резюме: что сделано, "
+                "что осталось недоделанным, ключевые результаты — "
+                "структурированно, по-русски.")
+
 _USAGE_KEYS = ("prompt_tokens", "completion_tokens",
                "prompt_cache_hit_tokens", "prompt_cache_miss_tokens",
                "total_tokens")
@@ -334,6 +348,7 @@ def main() -> int:
     step = 0
     ncalls = 0
     result_text, usage_all = "", {}
+    ended_clean, nudges = False, 0
     started = time.time()
     try:
         for _ in range(MAX_TURNS):
@@ -360,17 +375,31 @@ def main() -> int:
             for k in _USAGE_KEYS:
                 if isinstance(u.get(k), (int, float)):
                     usage_all[k] = usage_all.get(k, 0) + u[k]
-            msg = (resp.get("choices") or [{}])[0].get("message") or {}
+            ch = (resp.get("choices") or [{}])[0]
+            msg = ch.get("message") or {}
             messages.append(msg)
             text = (msg.get("content") or "").strip()
             calls = msg.get("tool_calls") or []
+            fin = ch.get("finish_reason") or ""
             if text:
                 result_text = text
                 step += 1
                 emit("💬 " + " ".join(text.split())[:300])
                 _transcript_write(tr, step, "agent", text)
             if not calls:
+                # чистый финал — непустой текст и не обрезка лимитом
+                if text and fin != "length":
+                    ended_clean = True
+                    break
+                if nudges < 3:
+                    nudges += 1
+                    emit("⚠ " + ("обрезан лимитом" if fin == "length"
+                         else "пустой") + " ответ без инструментов — "
+                         f"подталкиваю ({nudges}/3)")
+                    messages.append({"role": "user", "content": _NUDGE})
+                    continue
                 break
+            nudges = 0
             for tc in calls:
                 fn = (tc.get("function") or {})
                 name = fn.get("name") or "tool"
@@ -397,6 +426,27 @@ def main() -> int:
                                  "content": str(out)})
         else:
             emit("⛔ max turns reached")
+        # работа оборвалась без чистого финала (max turns / пустые
+        # ответы) — выпрашиваем резюме отдельным вызовом БЕЗ инструментов,
+        # иначе «результатом» задачи остаётся mid-work болтовня
+        if not ended_clean:
+            try:
+                messages.append({"role": "user",
+                                 "content": _SUMMARY_ASK})
+                resp = api_call(messages, None)
+                u = resp.get("usage") or {}
+                for k in _USAGE_KEYS:
+                    if isinstance(u.get(k), (int, float)):
+                        usage_all[k] = usage_all.get(k, 0) + u[k]
+                t2 = (((resp.get("choices") or [{}])[0].get("message")
+                       or {}).get("content") or "").strip()
+                if t2:
+                    result_text = t2
+                    step += 1
+                    emit("💬 " + " ".join(t2.split())[:300])
+                    _transcript_write(tr, step, "agent", t2)
+            except Exception:
+                pass
     except Exception as e:
         emit(f"⛔ {e}")
         result_text = result_text or f"Ошибка ollama: {e}"
