@@ -372,12 +372,17 @@ def _live_digest_uncached(r: dict, limit: int = 30):
 def _live_digest(r: dict, limit: int = 30):
     """TTL-обёртка над _live_digest_uncached: лента поллится каждые
     ~3с всеми открытыми вкладками, а чтение sqlite + пины в mysql —
-    не бесплатные."""
+    не бесплатные. Любой сбой проглатывается в пустой digest — лента
+    задач критична, дайджест побочен."""
     stem = r.get("stem") or ""
-    hit = _live_digest_cache.get(stem)
-    if hit and time.time() - hit[0] < 2.5:
-        return hit[1], hit[2]
-    digest, hb = _live_digest_uncached(r, limit)
+    try:
+        hit = _live_digest_cache.get(stem)
+        if hit and time.time() - hit[0] < 2.5:
+            return hit[1], hit[2]
+        digest, hb = _live_digest_uncached(r, limit)
+    except Exception as e:
+        log(f"live digest {stem}: {e}")
+        return "", 0
     _live_digest_cache[stem] = (time.time(), digest, hb)
     if len(_live_digest_cache) > 200:
         for k in list(_live_digest_cache)[:80]:
@@ -662,8 +667,11 @@ def api_tasks(project: str | None = None, limit: int = 5,
                 f"|{bool(r.get('unread'))}"
                 f"|{starting}|{qreason}"
                 # у молчаливых devin-задач .out не меняется шагами —
-                # без digest в хэше карточка не узнает о прогрессе
-                f"|{hashlib.md5(digest.encode()).hexdigest()[:16]}"
+                # без digest в хэше карточка не узнает о прогрессе;
+                # hb — чтобы пульс тикал и в длинном одном тулколле,
+                # когда digest неподвижен (в простое hb сам замирает
+                # и лишних перерисовок нет)
+                f"|{hashlib.md5(digest.encode()).hexdigest()[:16]}|{hb}"
                 .encode()).hexdigest()[:12],
         })
     if before:
