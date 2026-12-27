@@ -387,14 +387,19 @@ def _api_users_perms_get():
     if not _admin_only():
         return jsonify({"ok": False, "error": "только для админа"}), 403
     u = (request.args.get("user") or "").strip()
+    shr = {x["name"] for x in db_query(
+        "SELECT name FROM project_acl WHERE user=%s AND shared=1", (u,))}
     return jsonify({"ok": True, "user": u,
-                    "granted": sorted(_granted_projects(u))})
+                    "granted": sorted(_granted_projects(u)),
+                    "shared": sorted(shr)})
 
 
 @app.post("/api/users/perms")
 @login_required
 def _api_users_perms_set():
-    """Заменить список выданных проектов юзера целиком."""
+    """Заменить список выданных проектов юзера целиком. shared —
+    подмножество granted с «общими карточками»: юзер видит и
+    продолжает все задачи/темы проекта, не только свои."""
     if not _admin_only():
         return jsonify({"ok": False, "error": "только для админа"}), 403
     body = _req_json()
@@ -404,13 +409,15 @@ def _api_users_perms_set():
                         "error": "админу права не нужны"}), 400
     projs = [p for p in (body.get("projects") or [])
              if p in list_projects()]
+    shared = {p for p in (body.get("shared") or []) if p in projs}
     db_exec("DELETE FROM project_acl WHERE user=%s", (u,))
     for p in projs:
-        db_exec("INSERT INTO project_acl(name, user) VALUES(%s,%s)",
-                (p, u))
+        db_exec("INSERT INTO project_acl(name, user, shared)"
+                " VALUES(%s,%s,%s)", (p, u, 1 if p in shared else 0))
         _project_ws(u, p)   # зашаренный проект → дефолт юзера
-    log(f"web perms for {u}: {projs}")
-    return jsonify({"ok": True, "granted": projs})
+    log(f"web perms for {u}: {projs} (shared: {sorted(shared)})")
+    return jsonify({"ok": True, "granted": projs,
+                    "shared": sorted(shared)})
 
 
 # --- API рабочих пространств ---------------------------------------------

@@ -119,6 +119,14 @@ def init_db() -> None:
         user VARCHAR(64) NOT NULL,
         PRIMARY KEY (name, user)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4""")
+    # «общие карточки»: выданный доступ с shared=1 — юзер видит и
+    # продолжает ВСЕ задачи/темы проекта (не только свои), пин сессии
+    # «главной» у него общий с админом
+    if not db_query("SELECT 1 FROM information_schema.COLUMNS"
+                    " WHERE TABLE_SCHEMA=%s AND TABLE_NAME='project_acl'"
+                    " AND COLUMN_NAME='shared'", (MYSQL["database"],)):
+        db_exec("ALTER TABLE project_acl ADD COLUMN"
+                " shared TINYINT(1) NOT NULL DEFAULT 0")
     # рабочие пространства: у каждого юзера свои; проект попадает в
     # пространство КОНКРЕТНОГО юзера (шаренный → дефолтное получателя)
     db_exec("""CREATE TABLE IF NOT EXISTS workspaces (

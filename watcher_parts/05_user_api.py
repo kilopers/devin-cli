@@ -1156,7 +1156,7 @@ def _api_task_prompt(stem: str):
     r = rows[0]
     if r["project"] and not _owns_project(r["project"]):
         abort(403)
-    if not _vis_owns(r.get("user")):
+    if not _vis_owns(r.get("user"), project=r.get("project")):
         abort(403)
     return jsonify({"ok": True, "prompt": r["prompt"] or ""})
 
@@ -1176,7 +1176,7 @@ def _api_task_attach(stem: str, i: int = 0):
     rows = db_query("SELECT project, user FROM tasks WHERE stem=%s", (stem,))
     if not rows or (rows[0]["project"]
                     and not _owns_project(rows[0]["project"])) \
-            or not _vis_owns(rows[0].get("user")):
+            or not _vis_owns(rows[0].get("user"), project=rows[0].get("project")):
         abort(404)
     try:
         o = json.loads(kv_get(f"opts:{stem}") or "{}")
