@@ -2633,7 +2633,7 @@ function TopicColumn({ name, sess, count, sel, accent, color, tset,
       <Box ref={bodyRef} onScroll={onBodyScroll}
            sx={{ p: 0.8, display: "flex", flexDirection: "column",
                  gap: 0.8, flex: 1, minHeight: 0,
-                 overflowY: auto,
+                 overflowY: "auto",
                  // X-скролла у ленты нет: крестик ✕ пузыря (right:-7)
                  // вылезал на ~0.6px за край и включал горизонтальный
                  // скролл — в углу, где сходятся скроллбары, Chrome
