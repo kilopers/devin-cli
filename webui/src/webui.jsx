@@ -457,6 +457,13 @@ function ChatBusy({ t }) {
 // «🛠 Ход работы» — живой дайджест шагов devin-задачи в модалке вывода
 // (строки из export-json: $ cmd / читает / правит / 💬). Автоскролл
 // вниз при притоке строк — свой, независимый от заморозки терминала
+// overflow-y: overlay — скроллбар поверх контента, не отнимает
+// ширину (ровняет ряд «＋ задача» с карточками); Firefox его не знает —
+// там остаётся auto, иначе невалидное значение выбросило бы скролл вовсе
+const OVERFLOW_Y = (typeof CSS !== "undefined" && CSS.supports
+                    && CSS.supports("overflow-y", "overlay"))
+                   ? "overlay" : "auto";
+
 function DigestPre({ text }) {
   const ref = useRef(null);
   useEffect(() => {
@@ -471,6 +478,66 @@ function DigestPre({ text }) {
                maxHeight: "25vh", overflow: "auto" }}>
       {text}
     </Box>);
+}
+
+// «Пульс» агента на running-карточке: время последней активности его
+// сессии в sqlite-стора (cli пишет туда после каждого шага) — видно,
+// жив ли агент или завис. Точка мигает, пока пульс свежий (<45с);
+// жёлтый — активность затихает, серый — давно не было (подвис/ждёт
+// разрешения). В тултипе — возраст в секундах/минутах
+function Pulse({ hb }) {
+  if (!hb) return null;
+  const age = Math.max(0, Date.now() / 1000 - hb);
+  const col = age < 45 ? "#2e9e4f" : age < 180 ? "#ed9c02" : "#9e9e9e";
+  const tm = new Date(hb * 1000);
+  const pad = n => String(n).padStart(2, "0");
+  const hhmmss = pad(tm.getHours()) + ":" + pad(tm.getMinutes())
+               + ":" + pad(tm.getSeconds());
+  const ago = age < 60 ? Math.round(age) + "с"
+            : age < 3600 ? Math.round(age / 60) + "мин"
+            : Math.round(age / 3600) + "ч";
+  return (
+    <Tooltip title={"пульс агента — последняя активность " + ago +
+                    " назад"}>
+      <Box component="span"
+           sx={{ display: "inline-flex", alignItems: "center",
+                 gap: 0.4, fontSize: 10.5, lineHeight: 1, color: col,
+                 fontFamily: "ui-monospace, Menlo, monospace",
+                 flexShrink: 0 }}>
+        <Box component="span"
+             sx={{ width: 6, height: 6, borderRadius: "50%",
+                   bgcolor: col, flexShrink: 0,
+                   ...(age < 45 && {
+                     animation: "pulsehb 1.6s ease-in-out infinite",
+                     "@keyframes pulsehb": {
+                       "0%,100%": { opacity: 1 },
+                       "50%": { opacity: 0.25 } } }) }} />
+        {hhmmss}
+      </Box>
+    </Tooltip>);
+}
+
+// Картинка-вложение: миниатюра с zoom-in, клик — просмотр в модалке
+// на весь экран (закрывается кликом в любом месте / Esc), а не новая
+// вкладка — так заметно удобнее вернуться к ленте
+function AttImg({ url, alt, sx }) {
+  const [open, setOpen] = useState(false);
+  return (<>
+    <Box component="img" src={url} alt={alt}
+         onClick={e => { e.stopPropagation(); setOpen(true); }}
+         sx={{ ...sx, cursor: "zoom-in" }} />
+    <Dialog open={open} onClose={() => setOpen(false)} maxWidth={false}
+      onClick={() => setOpen(false)}
+      PaperProps={{ sx: { bgcolor: "transparent", boxShadow: "none",
+                          m: 1, maxWidth: "none", maxHeight: "none",
+                          overflow: "visible" } }}
+      sx={{ cursor: "zoom-out" }}>
+      <Box component="img" src={url} alt={alt}
+           sx={{ display: "block", maxWidth: "94vw", maxHeight: "92vh",
+                 objectFit: "contain", borderRadius: "6px",
+                 boxShadow: "0 8px 48px rgba(0,0,0,.55)" }} />
+    </Dialog>
+  </>);
 }
 
 // Пузырь диалога чат-колонки (v1.8.93): сообщение юзера справа,
@@ -522,10 +589,9 @@ const ChatMsg = React.memo(function ChatMsg({ t, accent, onDel,
     const img = /\.(jpe?g|png|gif|webp|avif|bmp|heic|svg)$/i.test(a);
     const gap = txt || i ? 0.5 : 0;
     return img ? (
-      <Box key={i} component="img" src={url} alt={a}
-           onClick={() => window.open(url, "_blank")}
-           sx={{ display: "block", maxWidth: "100%", maxHeight: 280,
-                 borderRadius: "8px", mt: gap, cursor: "zoom-in" }} />
+      <AttImg key={i} url={url} alt={a}
+              sx={{ display: "block", maxWidth: "100%", maxHeight: 280,
+                    borderRadius: "8px", mt: gap }} />
     ) : (
       <Box key={i} component="a" href={url} target="_blank"
            sx={{ display: "inline-flex", alignItems: "center",
@@ -750,12 +816,10 @@ const TaskCard = React.memo(function TaskCard({ t, onStop, onCancel,
     const url = "/api/task/" + t.stem + "/attach/" + i;
     const img = /\.(jpe?g|png|gif|webp|avif|bmp|heic|svg)$/i.test(a);
     return img ? (
-      <Box key={i} component="img" src={url} alt={a}
-           onClick={() => window.open(url, "_blank")}
-           sx={{ display: "block", maxWidth: "100%", maxHeight: 200,
-                 borderRadius: "8px", border: "1px solid",
-                 borderColor: "divider", mt: 0.8,
-                 cursor: "zoom-in" }} />
+      <AttImg key={i} url={url} alt={a}
+              sx={{ display: "block", maxWidth: "100%", maxHeight: 200,
+                    borderRadius: "8px", border: "1px solid",
+                    borderColor: "divider", mt: 0.8 }} />
     ) : (
       <Box key={i} component="a" href={url} target="_blank"
            sx={{ display: "inline-flex", alignItems: "center",
@@ -1489,13 +1553,18 @@ const TaskCard = React.memo(function TaskCard({ t, onStop, onCancel,
                   display: "-webkit-box", WebkitBoxOrient: "vertical",
                   WebkitLineClamp: 5, overflow: "hidden" }) }}>
           {promptShown}</Typography>)}
-        {t.status === "running" && t.digest &&
-          <Typography variant="caption" noWrap
-            sx={{ display: "block", mt: 0.6,
-                  fontFamily: "ui-monospace, Menlo, monospace",
-                  fontSize: 11, color: "info.main", opacity: 0.85 }}>
-            {t.digest.trim().split("\n").filter(Boolean).pop()}
-          </Typography>}
+        {t.status === "running" && (t.digest || t.hb) &&
+          <Box sx={{ display: "flex", alignItems: "center", gap: 0.7,
+                     mt: 0.6 }}>
+            <Pulse hb={t.hb} />
+            {t.digest &&
+              <Typography variant="caption" noWrap
+                sx={{ flex: 1, minWidth: 0,
+                      fontFamily: "ui-monospace, Menlo, monospace",
+                      fontSize: 11, color: "info.main", opacity: 0.85 }}>
+                {t.digest.trim().split("\n").filter(Boolean).pop()}
+              </Typography>}
+          </Box>}
         {attEls}
         {maybeCut && (
           <Typography variant="caption"
@@ -2569,7 +2638,7 @@ function TopicColumn({ name, sess, count, sel, accent, color, tset,
         {(() => { const btnC = boostColor(color) || accent
                                 || "#5e6ad2";
           return (
-            <Box sx={{ display: "flex", gap: 0.5 }}>
+            <Box sx={{ display: "flex", gap: 0.5, alignItems: "center" }}>
             <Button size="small" onClick={onNewTask}
                     sx={{ flex: 1, textTransform: "none", fontSize: 13,
                           py: 0, height: 28, fontWeight: 600,
@@ -2588,7 +2657,8 @@ function TopicColumn({ name, sess, count, sel, accent, color, tset,
                 : dictOn
                 ? "стоп запись"
                 : "надиктовать — текст в композер; в быстром режиме задача сразу в эту колонку"}>
-                <span><IconButton size="small" disabled={dictBusy}
+                <span style={{ display: "flex" }}><IconButton size="small"
+                  disabled={dictBusy}
                   onClick={e => { e.stopPropagation(); onDict(); }}
                   sx={{ border: "1.5px dashed", borderRadius: "9px",
                         width: 32, height: 28, flexShrink: 0,
@@ -2606,7 +2676,12 @@ function TopicColumn({ name, sess, count, sel, accent, color, tset,
       </Box>}
       <Box ref={bodyRef} onScroll={onBodyScroll}
            sx={{ p: 0.8, display: "flex", flexDirection: "column",
-                 gap: 0.8, flex: 1, minHeight: 0, overflowY: "auto",
+                 gap: 0.8, flex: 1, minHeight: 0,
+                 // overlay: скроллбар плавает поверх контента и не
+                 // отнимает 8px ширины у карточек — иначе ряд «＋ задача»
+                 // с микрофоном (он вне скролл-зоны) торчал правее
+                 // правого края карточек ровно на ширину скроллбара
+                 overflowY: OVERFLOW_Y,
                  // X-скролла у ленты нет: крестик ✕ пузыря (right:-7)
                  // вылезал на ~0.6px за край и включал горизонтальный
                  // скролл — в углу, где сходятся скроллбары, Chrome

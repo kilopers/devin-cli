@@ -172,6 +172,225 @@ def _task_digest(stem: str, started: float, limit: int = 30) -> str:
     return digest
 
 
+def _nano_epoch(s: str) -> float:
+    """RFC3339-тimestamp sqlite-стора devin с наносекундами
+    (`2026-12-27T09:24:29.718912002+00:00`) → epoch. fromisoformat
+    не переваривает 9 знаков дробной части — режем до 6."""
+    try:
+        from datetime import datetime
+        s = (s or "").strip()
+        if not s:
+            return 0.0
+        if "." in s:
+            head, tail = s.split(".", 1)
+            m = re.match(r"(\d+)(.*)$", tail)
+            if m:
+                s = f"{head}.{m.group(1)[:6]}{m.group(2)}"
+        return datetime.fromisoformat(s).timestamp()
+    except Exception:
+        return 0.0
+
+
+def _tool_line_sq(kind: str, raw: dict, title: str) -> str:
+    """Строка шага дайджеста из tool_call_json sqlite-стора devin:
+    kind+rawInput — acp-формат вызова, title — человекочитаемое
+    описание от самого CLI (фолбэк для видов без маппинга)."""
+    base = lambda p: Path(p or "").name or p
+    one = lambda t: " ".join(str(t or "").split())
+    if kind == "execute":
+        return f"$ {one(raw.get('command'))[:80]}"
+    if kind == "read":
+        return f"читает {base(raw.get('file_path'))}"
+    if kind in ("edit", "write", "create"):
+        return f"правит {base(raw.get('file_path'))}"
+    if kind == "delete":
+        return f"удаляет {base(raw.get('file_path'))}"
+    if kind == "search":
+        q = raw.get("pattern") or raw.get("query") or ""
+        return f"ищет: {one(q)[:60]}"
+    return one(title or kind or "")[:90]
+
+
+def _sess_db_file(tproj, ext=None):
+    """sessions.db стора проекта (<SESS_DIR>/<key>/cli/sessions.db);
+    None — стор ещё не создан (ни одной задачи не было)."""
+    try:
+        db = SESS_DIR / _sess_key(tproj, ext) / "cli" / "sessions.db"
+        return db if db.is_file() else None
+    except Exception:
+        return None
+
+
+_live_digest_cache = {}   # stem -> (at, digest, hb) — полл ленты
+                          # частый, а sqlite-чтение с mysql-пинами не
+                          # бесплатное; 2.5с свежести за глаза
+
+
+def _live_digest_uncached(r: dict, limit: int = 30):
+    """(digest, heartbeat) живой devin-сессии running-задачи из
+    sqlite-стора проекта. CLI пишет sessions.db после КАЖДОГО шага
+    (в отличие от export-json, который появляется лишь в конце) —
+    лента «хода работы» наконец живая. sid задачи — пин темы/колонки
+    в логике run_task; свежая сессия без пина — самая активная в
+    окне жизни задачи (--continue берёт ровно её же). heartbeat —
+    last_activity_at сессии: фронт рисует «пульс» живости агента."""
+    digest, hb = "", 0
+    started = float(r.get("started") or 0)
+    stem = r.get("stem") or ""
+    ext = None
+    if r.get("source") == "ext":
+        try:
+            ext = json.loads(kv_get(f"ext:{stem}") or "{}") or None
+        except ValueError:
+            ext = None
+    dbf = _sess_db_file(r.get("project"), ext)
+    if not dbf or not stem:
+        return digest, hb
+    # пин сессии — зеркало run_task: тема → topics.session_id
+    # (own_session/прицепка), «главная» — kv tsess в режиме
+    # «продолжать»; оверрайд модели и пин чужого движка отменяют его
+    pin = ""
+    try:
+        o = json.loads(kv_get(f"opts:{stem}") or "{}")
+    except ValueError:
+        o = {}
+    if not o.get("model"):
+        tid = r.get("topic_id")
+        tproj = r.get("project")
+        task_user = r.get("user") or _project_owner(tproj) \
+            or WEB_ADMIN_USER
+        if tid:
+            tr = db_query("SELECT session_id, own_session,"
+                          " session_topic_id FROM topics WHERE id=%s",
+                          (tid,))
+            own = not tr or bool(tr[0]["own_session"])
+            ptid = tid if own else ((tr[0]["session_topic_id"] or None)
+                                    if tr else None)
+            if ptid:
+                row = tr if (tr and ptid == tid) else db_query(
+                    "SELECT session_id FROM topics WHERE id=%s",
+                    (ptid,))
+                pin = (row[0]["session_id"] if row else "") or ""
+        elif continue_mode():
+            pin = kv_get(_tsess_key(tproj, task_user))
+        pa, pin = _pin_split(pin)
+        if pin and pa and pa != "devin":
+            pin = ""
+    try:
+        con = sqlite3.connect(f"file:{dbf}?mode=ro", uri=True)
+    except Exception:
+        return digest, hb
+    try:
+        # кандидаты — сессии с активностью в окне жизни задачи
+        rows = con.execute(
+            "SELECT id, last_activity_at FROM sessions"
+            " WHERE last_activity_at>=? ORDER BY last_activity_at DESC",
+            (int(started) - 15,)).fetchall()
+        cands = {i: a for i, a in rows}
+        if pin:
+            sid = pin
+        elif rows:
+            sid = rows[0][0]
+        else:
+            sid = ""
+        if not sid:
+            return digest, hb
+        if sid in cands:
+            hb = cands[sid]
+        else:
+            q = con.execute("SELECT last_activity_at FROM sessions"
+                            " WHERE id=?", (sid,)).fetchone()
+            hb = q[0] if q else 0
+        since = max(0.0, started - 2)
+        events = []
+        # тулколлы: своего времени в tool_call_state нет — оно в
+        # live_row_times по ключу `tool:<tool_call_id>`. started_at —
+        # RFC3339 в одной зоне (+00:00), лексикографическое сравнение
+        # корректно — грубый SQL-фильтр (python точный поверх) не даёт
+        # сканировать тысячи строк многодневной continue-сессии
+        since_iso = time.strftime("%Y-%m-%dT%H:%M:%S",
+                                  time.gmtime(since)) if since else ""
+        for ts_s, tcj in con.execute(
+                "SELECT l.started_at, t.tool_call_json"
+                " FROM live_row_times l JOIN tool_call_state t"
+                "  ON t.session_id=l.session_id"
+                " AND t.tool_call_id=substr(l.row_key,6)"
+                " WHERE l.session_id=?"
+                " AND l.row_key LIKE 'tool:%'"
+                " AND l.started_at>=?", (sid, since_iso)):
+            ep = _nano_epoch(ts_s or "")
+            if since and ep and ep < since:
+                continue
+            try:
+                d = json.loads(tcj or "{}")
+            except ValueError:
+                continue
+            raw = d.get("rawInput")
+            ln = _tool_line_sq(str(d.get("kind") or ""),
+                               raw if isinstance(raw, dict) else {},
+                               str(d.get("title") or ""))
+            if ln:
+                events.append((ep, ln))
+        # реплики агента — created_at unix-секунды прямо в таблице.
+        # одно message_id живёт в нескольких узлах леса (стриминговые
+        # версии) — дедуплицируем, беря самую свежую редакцию. Индекса
+        # по created_at нет, а полный скан многодневной сессии — 100+
+        # мс: row_id autoincrement монотонен со временем, поэтому
+        # читаем лишь хвост окном reverse-scan по PK — дайджест всё
+        # равно ограничен последними limit строками
+        msgs = {}
+        for cat, cm in con.execute(
+                "SELECT created_at, chat_message FROM message_nodes"
+                " WHERE session_id=? ORDER BY row_id DESC LIMIT 600",
+                (sid,)):
+            try:
+                m = json.loads(cm or "{}")
+            except ValueError:
+                continue
+            if m.get("role") != "assistant":
+                continue
+            c = m.get("content")
+            if isinstance(c, list):
+                c = " ".join(str(pp.get("text") or "") for pp in c
+                             if isinstance(pp, dict))
+            txt = (c if isinstance(c, str) else "").strip()
+            if txt and cat >= since:
+                key = m.get("message_id") or txt[:60]
+                if key not in msgs or cat >= msgs[key][0]:
+                    msgs[key] = (float(cat), txt)
+        for cat, txt in msgs.values():
+            events.append((cat, "💬 " + txt[:150].replace("\n", " ")))
+        events.sort(key=lambda e: e[0])
+        digest = "\n".join(ln for _, ln in events[-limit:])
+    except Exception:
+        pass
+    finally:
+        con.close()
+    return digest, hb
+
+
+def _live_digest(r: dict, limit: int = 30):
+    """TTL-обёртка над _live_digest_uncached: лента поллится каждые
+    ~3с всеми открытыми вкладками, а чтение sqlite + пины в mysql —
+    не бесплатные. Любой сбой проглатывается в пустой digest — лента
+    задач критична, дайджест побочен."""
+    stem = r.get("stem") or ""
+    try:
+        hit = _live_digest_cache.get(stem)
+        if hit and time.time() - hit[0] < 2.5:
+            return hit[1], hit[2]
+        digest, hb = _live_digest_uncached(r, limit)
+    except Exception as e:
+        log(f"live digest {stem}: {e}")
+        return "", 0
+    _live_digest_cache[stem] = (time.time(), digest, hb)
+    if len(_live_digest_cache) > 200:
+        for k in list(_live_digest_cache)[:80]:
+            _live_digest_cache.pop(k, None)
+    return digest, hb
+
+
+
 def _tail(path: Path, limit: int = 12000) -> str:
     try:
         data = path.read_bytes()
@@ -282,6 +501,7 @@ def api_tasks(project: str | None = None, limit: int = 5,
         alabel = ""
         starting = False
         digest = ""
+        hb = 0
         if st == "running":
             outp = TASKS_DIR / ".progress" / f"{stem}.out"
             out = _tail(outp)
@@ -290,7 +510,11 @@ def api_tasks(project: str | None = None, limit: int = 5,
             # «ход работы» для веба — только у devin (его stdout молчит
             # на тулколлах); у claude/deepseek .out и так разговорчивый
             if agent_of(r) == "devin":
-                digest = _task_digest(stem, r.get("started") or 0)
+                digest, hb = _live_digest(r)
+                if not digest:
+                    # фолбэк: старый export-json (стор ещё не создан
+                    # или сессия не нашлась — первые секунды запуска)
+                    digest = _task_digest(stem, r.get("started") or 0)
             # живой текст для чат-пузыря «💬 Диалог»: поток после
             # строки start_marker без баннера и обвязки
             cout = _chat_tail(outp, marker)
@@ -392,6 +616,9 @@ def api_tasks(project: str | None = None, limit: int = 5,
             # «🛠 ход работы» running-задачи — дайджест шагов из
             # export-json (devin); у остальных движков/статусов пусто
             "digest": digest,
+            # «пульс» агента: unix-время последней активности его
+            # сессии в sqlite-сторе — фронт рисует живость на карточке
+            "hb": hb,
             "agent": alabel,
             "task_status": r["task_status"] or "",
             "commit_offered": bool(r["commit_offered"]),
@@ -440,8 +667,11 @@ def api_tasks(project: str | None = None, limit: int = 5,
                 f"|{bool(r.get('unread'))}"
                 f"|{starting}|{qreason}"
                 # у молчаливых devin-задач .out не меняется шагами —
-                # без digest в хэше карточка не узнает о прогрессе
-                f"|{hashlib.md5(digest.encode()).hexdigest()[:16]}"
+                # без digest в хэше карточка не узнает о прогрессе;
+                # hb — чтобы пульс тикал и в длинном одном тулколле,
+                # когда digest неподвижен (в простое hb сам замирает
+                # и лишних перерисовок нет)
+                f"|{hashlib.md5(digest.encode()).hexdigest()[:16]}|{hb}"
                 .encode()).hexdigest()[:12],
         })
     if before:
