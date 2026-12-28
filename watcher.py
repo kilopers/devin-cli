@@ -165,11 +165,17 @@ DIRECT_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 _bot_proc: subprocess.Popen | None = None
 # параллельные воркеры: запущенные devin-task по stem, снимок для
-# kill_task/stop. Задачи одного проекта сериализуются через
-# RUNNING_PROJS, разных — идут параллельно (WORKER_THREADS штук).
+# kill_task/stop. Задачи одной КОЛОНКИ проекта сериализуются через
+# RUNNING_LANES, разных колонок/проектов — параллельно
+# (WORKER_THREADS штук).
 _task_procs: dict = {}
 _procs_lock = threading.Lock()
 RUNNING_PROJS: set = set()
+# резервы пишущих задач по lane = (проект, колонка):
+# разные колонки/сессии одного проекта идут ПАРАЛЛЕЛЬНО (v2.7.14),
+# одна колонка — строго по очереди; RUNNING_PROJS остаётся
+# «по проекту есть хоть одна пишущая задача» для гит/удаление-гвардов
+RUNNING_LANES: set = set()
 RUNNING_STEMS: set = set()
 _run_lock = threading.Lock()
 # сессионный гейт (v1.8.81): ключ сессии -> имя задачи-держателя;

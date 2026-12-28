@@ -1055,6 +1055,16 @@ def _task_ro(task: dict) -> bool:
     return m in RO_MODES
 
 
+def _release_lane_locked(proj: str, lane: tuple) -> None:
+    """Снять резерв пишущей задачи — вызывать ТОЛЬКО под _run_lock.
+    Lane снимается всегда; проект из RUNNING_PROJS — только когда
+    ни одна его lane больше не в работе (по проекту могут идти
+    параллельные пишущие задачи разных колонок)."""
+    RUNNING_LANES.discard(lane)
+    if not any(p == proj for p, _t in RUNNING_LANES):
+        RUNNING_PROJS.discard(proj)
+
+
 def claim_task() -> dict | None:
     """Атомарно забрать из очереди задачу проекта, который сейчас не
     выполняется. UPDATE-first: второй воркер ту же задачу не ухватит.
@@ -1069,23 +1079,29 @@ def claim_task() -> dict | None:
                     " WHERE status='queued' ORDER BY created LIMIT 20")
     for r in rows:
         proj = r.get("project") or ""
+        # резерв — по lane (проект × колонка): задачи РАЗНЫХ колонок/
+        # сессий одного проекта идут параллельно (владелец: задача не
+        # всегда про код в общем workdir), одна колонка — по очереди:
+        # её задачи — один продолжающийся диалог
+        lane = (proj, int(r.get("topic_id") or 0))
         ro = _task_ro(r)
         with _run_lock:
-            if proj in RUNNING_PROJS and not ro:
-                continue                    # этот проект уже в работе
-            # резерв проекта сразу, ДО UPDATE: между старыми check и
-            # add() было окно гонки — два воркера проходили проверку
-            # одновременно и брали задачи ОДНОГО проекта параллельно
+            if lane in RUNNING_LANES and not ro:
+                continue                    # эта колонка уже в работе
+            # резерв сразу, ДО UPDATE: между старыми check и add()
+            # было окно гонки — два воркера проходили проверку
+            # одновременно и брали задачи одной колонки параллельно
             # (та же сессия → «session locked»). read-only задачи не
             # резервируют: писать не должны, конфликтовать не с чем
             if not ro:
+                RUNNING_LANES.add(lane)
                 RUNNING_PROJS.add(proj)
         got = db_exec("UPDATE tasks SET status='running', started=%s"
                       " WHERE stem=%s AND status='queued'",
                       (time.time(), r["stem"]))
         if not got:                         # ухватил другой воркер
             with _run_lock:
-                RUNNING_PROJS.discard(proj)
+                _release_lane_locked(proj, lane)
             continue
         with _run_lock:
             RUNNING_STEMS.add(r["stem"])
@@ -1096,7 +1112,7 @@ def claim_task() -> dict | None:
             return t
         # строка пропала (cancel между SELECT и UPDATE) — отпускаем
         with _run_lock:
-            RUNNING_PROJS.discard(proj)
+            _release_lane_locked(proj, lane)
             RUNNING_STEMS.discard(r["stem"])
     return None
 
@@ -1488,8 +1504,9 @@ def run_task(task: dict) -> None:
 
     # сессионный гейт: --resume цепляется к конкретной сессии
     # (ключ = её id), --continue — к «последней сессии каталога»
-    # агента, поэтому все continue-прогоны одного движка идут строго
-    # по очереди; свежая сессия (None) — без ожидания
+    # агента, поэтому continue-прогоны одного КАТАЛОГА (проекта/ext-
+    # лейбла) идут строго по очереди — гранулярность ключа по проекту
+    # (сторы сессий per-workdir); свежая сессия (None) — без ожидания
     if resume_id:
         sess_key = f"sess:{akey}:{resume_id}"
     elif ro and pin_tid:
@@ -1503,7 +1520,8 @@ def run_task(task: dict) -> None:
         sess_key = f"ro:{akey}:{tproj}:main"
     elif (ext or (not pin_tid and continue_mode())) \
             and not opts.get("model"):
-        sess_key = f"cont:{akey}"
+        sess_key = (f"cont:{akey}:ext-{ext.get('label')}" if ext
+                    else f"cont:{akey}:{tproj}")
     else:
         sess_key = None
     _sess_gate_acquire(sess_key, name)
@@ -1641,7 +1659,10 @@ def run_task(task: dict) -> None:
         else:
             kv_set(_tsess_key(tproj, task_user), pval)
     with _run_lock:
-        RUNNING_PROJS.discard(tproj or "")
+        if not _task_ro(task):
+            _release_lane_locked(
+                tproj or "",
+                (tproj or "", int(task.get("topic_id") or 0)))
         RUNNING_STEMS.discard(stem)
         STATE["running_tasks"] = sorted(
             _task_name(s) for s in RUNNING_STEMS)

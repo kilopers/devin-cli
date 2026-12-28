@@ -122,8 +122,9 @@ def main() -> int:
                      name="sess-gc-cron").start()
     log(f"watching {INBOX} every {POLL_INTERVAL}s "
         f"(timeout {TASK_TIMEOUT}s, workers {WORKER_THREADS})")
-    # воркеры: задачи РАЗНЫХ проектов идут параллельно, одного —
-    # по очереди (RUNNING_PROJS в claim_task). WORKER_THREADS из env.
+    # воркеры: задачи РАЗНЫХ колонок/проектов идут параллельно,
+    # одной колонки — по очереди (RUNNING_LANES в claim_task).
+    # WORKER_THREADS из env.
     def _worker(wid: int) -> None:
         while True:
             try:
@@ -134,6 +135,19 @@ def main() -> int:
                 run_task(task)
             except Exception as e:
                 log(f"worker{wid} ERROR: {e}")
+                # страховка от утечки резерва: исключение, ушедшее
+                # мимо финиша run_task, иначе оставляло lane/проект
+                # занятыми до рестарта — колонка умирала навсегда
+                try:
+                    if task and not _task_ro(task):
+                        with _run_lock:
+                            _release_lane_locked(
+                                task.get("project") or "",
+                                (task.get("project") or "",
+                                 int(task.get("topic_id") or 0)))
+                            RUNNING_STEMS.discard(task.get("stem"))
+                except Exception:
+                    pass
                 time.sleep(POLL_INTERVAL)
     for i in range(WORKER_THREADS):
         threading.Thread(target=_worker, args=(i,), daemon=True,

@@ -434,7 +434,7 @@ def api_tasks(project: str | None = None, limit: int = 5,
     task (immune to new arrivals)."""
     with _run_lock:
         running = set(RUNNING_STEMS)
-        busy_projs = set(RUNNING_PROJS)
+        busy_lanes = set(RUNNING_LANES)
     conds, params = [], []
     if project:
         conds.append("project=%s")
@@ -563,16 +563,20 @@ def api_tasks(project: str | None = None, limit: int = 5,
             # «✨ оформить» кладёт md-вариант в output заметки —
             # фронт показывает превью-диалог
             out = r["output"] or ""
-        # причина ожидания в очереди: пишущие (code) задачи проекта
-        # строго сериализуются — движок/модель/сессия роли не играют,
-        # конфликтуют они на файлах и git одного каталога; read-only
-        # (ask/plan) проект не резервируют вовсе. Если проект свободен,
-        # а задача всё ещё ждёт — просто нет свободных воркеров.
+        # причина ожидания в очереди: пишущие (code) задачи одной
+        # КОЛОНКИ сериализуются (это один продолжающийся диалог),
+        # разные колонки/сессии проекта идут параллельно (v2.7.14 —
+        # задача не всегда про код в общем workdir); read-only
+        # (ask/plan) не резервируют вовсе. Свободная колонка +
+        # очередь — значит нет свободных воркеров.
         qreason = ""
         if st == "queued":
             rproj = r["project"] or ""
-            if rproj in busy_projs and not _task_ro(r):
-                qreason = "ждёт пишущую задачу проекта"
+            lane = (rproj, int(r.get("topic_id") or 0))
+            if lane in busy_lanes and not _task_ro(r):
+                qreason = ("ждёт пишущую задачу главной ленты"
+                           if not r.get("topic_id") else
+                           "ждёт пишущую задачу этой колонки")
             elif len(running) >= WORKER_THREADS:
                 qreason = "все воркеры заняты"
         try:
