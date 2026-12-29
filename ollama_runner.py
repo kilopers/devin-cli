@@ -46,7 +46,9 @@ TASK_FILE = os.environ.get("DEVIN_TASK_FILE", "/task/task.txt")
 EXPORT = os.environ.get("DEVIN_EXPORT_FILE", "")
 SESS_DIR = Path(os.environ.get(
     "OLLAMA_SESS_DIR", "/tasks/sessions/ollama"))
-MAX_TURNS = 120
+MAX_TURNS = 512        # ходов цикла function-calling; реальный потолок
+                        # по времени — TASK_TIMEOUT воркера (2 ч), у
+                        # локальной модели он обычно сработает раньше
 OUT_CAP = 4000        # хвост вывода инструмента — контексты короче
 HIST_MSGS = 36        # сколько последних сообщений держим при resume/росте
 
